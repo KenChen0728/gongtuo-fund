@@ -2,7 +2,7 @@ import { createFirebaseStore, createDemoStore } from './data.js';
 import { colName } from './xlsx.js';
 import { sampleData } from './sample.js';
 
-const VERSION = '2026.12.01.1';
+const VERSION = '2026.12.01.2';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
@@ -1045,7 +1045,7 @@ function rcvSlip(v, r) {
   <div style="text-align:right">${Y ? `${Y - 1911} 年 ${M} 月 ${D} 日` : '　　年　　月　　日'}</div>
   <p>茲收到${esc(r.unit)} 發給 ${r.who ? esc(r.who) + ' ' : ''}<u>&nbsp;${val(r.name, 5)}&nbsp;</u> ${esc(r.reason)}</p>
   <p>新臺幣 ${cnMoney(v.amount)} 元整</p><p style="padding-left:3em">此據。</p><p>領款人：</p>
-  <div class="rlines"><div>姓名：${val(r.name, 8)}<span style="margin-left:3em">（簽章）</span></div><div>服務單位：${val(r.org, 16)}</div><div>戶籍地址：${val(r.addr, 22)}</div><div>身分證字號（或護照號碼）：${val(r.idno, 12)}</div><div>款項內容及計算說明：</div><div style="padding-left:2em;white-space:pre-wrap">${r.detail ? esc(r.detail) : blank(22)}</div></div></div>`;
+  <div class="rlines"><div>姓名：${r.name ? esc(r.name) : '<span class="rblank" style="width:5cm"></span>'}<span style="margin-left:${r.name ? '5cm' : '0.3em'}">（簽章）</span></div><div>服務單位：${val(r.org, 16)}</div><div>戶籍地址：${val(r.addr, 22)}</div><div>身分證字號（或護照號碼）：${val(r.idno, 12)}</div><div>款項內容及計算說明：</div><div style="padding-left:2em;white-space:pre-wrap">${r.detail ? esc(r.detail) : blank(22)}</div></div></div>`;
 }
 function voucherSheet(v, rcv) {
   const s = String(Math.round(v.amount)).padStart(6, ' ').split('');
