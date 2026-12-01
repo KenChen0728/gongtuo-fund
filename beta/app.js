@@ -1030,7 +1030,11 @@ function rcvDefault(v) {
   if (k === 'bday') return { ...base, name: v.payee, who: '員工', reason: `${v.m}月生日禮金`, org: N.full, detail: `生日禮金 ${v.amount}元` };
   if (k === 'merit') return { ...base, name: v.payee, who: '', reason: `${v.meritPeriod || ''}考核獎金`, org: N.full, detail: `${v.meritPeriod || ''}考核結果為${v.meritGrade || '　　'}，獎勵新台幣${cnMoney(v.amount)}元整。` };
   const inv = (v.ids || []).map(id => S().invoices.find(x => x.id === id)).filter(Boolean).sort((a, b) => a.ym - b.ym || a.d - b.d);
-  if (k === 'lect') return { ...base, name: v.own ? '' : v.payee, who: '', reason: '講師費', org: '', detail: inv.map(x => `${x.y}年${x.m}月${x.d}日 講師費 ${amt(x)}元`).join('\n') };
+  if (k === 'lect') {          // 服務單位依講師資格先帶好：公托員工＝本園公托全名、協會員工＝協會名稱、外聘講師留空（都可以改）
+    const lv = ((inv.find(x => x.lect) || {}).lect || {}).lv;
+    return { ...base, name: v.own ? '' : v.payee, who: '', reason: '講師費', org: lv === 'staff' ? N.full : lv === 'assoc' ? N.assoc : '',
+      detail: inv.map(x => `${x.y}年${x.m}月${x.d}日 講師費 ${amt(x)}元`).join('\n') };
+  }
   const nm = ((inv[0] || {}).desc || '').match(/^\s*(\S+?)\s*老師/);
   return { ...base, name: nm ? nm[1] : '', who: '', reason: '老師外聘督導費用', org: '', detail: inv.map(x => `${x.y}年${x.m}月${x.d}日 外聘督導費用 ${amt(x)}元`).join('\n') };
 }
