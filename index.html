@@ -81,6 +81,7 @@
 <dialog id="dlgInv">
   <form id="fInv" method="dialog">
     <h2 id="invTitle">新增發票</h2>
+    <div id="iQuickWrap" hidden class="srcline" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">講師費按這裡，類別和算法會自動帶好：<button type="button" class="btn" id="iLectQuick">講師費（點資格、填時數）</button></div>
     <p class="hint" id="iLock" hidden></p>
     <label>代墊人／受款人
       <select id="iPayer"><option value="主任">主任代墊</option><option value="廠商">付給廠商</option></select>
@@ -101,11 +102,20 @@
       <label>經費來源<select id="iOtherSrc"></select></label>
     </div>
     <div class="srcline">經費來源：<span id="iSrc"></span></div>
+    <div id="iLectWrap" hidden>
+      <label class="check"><input type="checkbox" id="iLect"> 這筆是講師費（按時數算，合併成憑證後附領據）</label>
+      <div id="iLectBox" hidden style="display:flex;flex-direction:column;gap:8px;margin-top:6px">
+        <div style="font-size:15px;font-weight:500">講師資格</div>
+        <div id="iLectLv" role="radiogroup" aria-label="講師資格" style="display:flex;flex-direction:column;gap:4px"></div>
+        <label>時數（以 0.5 小時為單位）<input type="number" id="iHours" inputmode="decimal" min="0.5" step="0.5" placeholder="例如 1.5"></label>
+        <div class="hint" id="iLectCalc" style="font-size:15px"></div>
+      </div>
+    </div>
     <label>內容（品名）<input type="text" id="iDesc" placeholder="例如：光泉豆漿"></label>
     <label id="iFoodWrap" hidden>這張發票買了哪些食材（會列在食材費統計）<input type="text" id="iFood" placeholder="例如：豬瘦絞肉、絲瓜、馬鈴薯"></label>
     <div class="two">
-      <label>數量<input type="number" id="iQty" inputmode="numeric" min="1" value="1"></label>
-      <label>單價（元）<input type="number" id="iPrice" inputmode="numeric" min="0" placeholder="0"></label>
+      <label id="iQtyWrap">數量<input type="number" id="iQty" inputmode="numeric" min="1" value="1"></label>
+      <label><span id="iPriceLab">單價（元）</span><input type="number" id="iPrice" inputmode="numeric" min="0" placeholder="0"></label>
     </div>
     <div class="totalline"><span>總價</span><b id="iTotal">0</b></div>
     <div class="actions">

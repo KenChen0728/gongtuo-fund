@@ -24,6 +24,7 @@ export function sampleData({ CY, CM }) {
     inv(14, '主任', '幼兒食材', '幼兒食材', 1, 550, '網狀哈密瓜、牛心番茄、娃娃菜、甘藍'),
     inv(15, '主任', '教學活動及節慶活動用品', '聖誕裝飾', 1, 365),
     inv(16, '主任', '玩具書籍', '繪本', 2, 280),
+    Object.assign(inv(17, '林小芳', '專業提升研習費', '嬰幼兒急救研習講師', 1, 3000), { lect: { lv: 'ext', rate: 2000, hours: 1.5 } }),
   ];
   const amt = x => x.qty * x.price;
   const vouchers = []; let no = 10;
