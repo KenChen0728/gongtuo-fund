@@ -1441,6 +1441,8 @@ function fillInvForm(x) {
   if (lk) $('#iLock').textContent = inV ? `這張發票在${lockWhere(x)}裡，付款對象和類別（經費來源）不能改，也不能刪；要改請先到「憑證與列印」取消憑證。改了金額，憑證${inS ? '和結報清單' : ''}會一起更新。`
     : `這張發票已列在${lockWhere(x)}，付款對象不能改。改了類別或金額，結報清單會一起更新；刪除會從結報清單拿掉。`;
   $('#iDel').hidden = !x || inV; $('#invTitle').textContent = x ? '修改發票' : '新增發票';
+  const hasLect = cats().some(g => g.items.includes(LECT_CAT));
+  $('#iQuickWrap').dataset.ok = hasLect && !inV ? '1' : '';
   syncInv();
 }
 function syncInv() {
@@ -1451,7 +1453,8 @@ function syncInv() {
   $('#iSrc').innerHTML = src ? pill(src) : '選了類別會自動帶出';
   $('#iFoodWrap').hidden = cat !== '幼兒食材';
   $('#iLectWrap').hidden = cat !== LECT_CAT; $('#iLectBox').hidden = cat !== LECT_CAT || !$('#iLect').checked;
-  $('#iQtyWrap').hidden = !$('#iLectBox').hidden; $('#iPriceLab').textContent = $('#iLectBox').hidden ? '單價（元）' : '金額（元，可以改）';
+  $('#iQtyWrap').hidden = !$('#iLectBox').hidden;
+  $('#iQuickWrap').hidden = $('#iQuickWrap').dataset.ok !== '1' || !$('#iLectBox').hidden; $('#iPriceLab').textContent = $('#iLectBox').hidden ? '單價（元）' : '金額（元，可以改）';
   if (!$('#iLectBox').hidden) lectCalcLine();
   if (cat === '幼兒食材' && !$('#iDesc').value) $('#iDesc').value = '幼兒食材';
   $('#iTotal').textContent = fmt((+$('#iQty').value || 1) * (+$('#iPrice').value || 0));
@@ -1471,6 +1474,11 @@ function lectCalcLine() {
 function lectApply() { const c = lectCalc(); if (c) { $('#iQty').value = 1; $('#iPrice').value = c } syncInv() }
 $('#iLect').addEventListener('change', () => { if ($('#iLect').checked) { $('#iQty').value = 1; if (!$('#iDesc').value.trim()) $('#iDesc').value = '講師費'; lectApply() } else syncInv() });
 $('#iLectLv').addEventListener('change', lectApply);
+$('#iLectQuick').addEventListener('click', () => {          // 一鍵：類別選好、勾講師費、打開資格和時數
+  $('#iCat').value = LECT_CAT; $('#iLect').checked = true; $('#iQty').value = 1;
+  if (!$('#iDesc').value.trim()) $('#iDesc').value = '講師費';
+  lectApply(); $('#iLectBox').scrollIntoView({ block: 'nearest' });
+});
 $('#iHours').addEventListener('input', lectApply);
 $('#iHours').addEventListener('invalid', e => { e.preventDefault(); toast('時數請以 0.5 小時為單位，例如 1、1.5、2。') });   // 不用瀏覽器內建的提示泡泡，改用同一句中文
 ['iQty', 'iPrice'].forEach(id => $('#' + id).addEventListener('input', syncInv));
@@ -1599,7 +1607,7 @@ function wizRender() {
       b = `<h2>發票上的日期是哪一天？</h2><div class="srcline" style="font-size:17px">民國 ${W.y} 年 <select id="wM" style="width:auto;font-size:17px" aria-label="月份">${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${W.m === i + 1 ? 'selected' : ''}>${i + 1} 月</option>`).join('')}</select>　點一下日期</div>
       <div class="daygrid">${Array.from({ length: dim }, (_, i) => `<button type="button" data-wiz="day" data-v="${i + 1}" aria-pressed="${W.d === i + 1}">${i + 1}</button>`).join('')}</div>`; break;
     }
-    case 'cat': b = `<h2>買的是哪一類？</h2><div style="display:flex;flex-direction:column;gap:6px"><div class="title">常用</div><div class="catgrid">${COMMON.filter(i => cats().some(g => g.items.includes(i))).map(i => `<button type="button" data-wiz="cat" data-v="${esc(i)}" aria-pressed="${W.cat === i}">${esc(i)}</button>`).join('')}</div></div><p class="hint" style="font-size:15px">找不到的話，往下看全部類別。</p>${cats().filter(g => g.items.length).map(g => `<div style="display:flex;flex-direction:column;gap:6px"><div>${pill(g.src)}</div><div class="catgrid">${g.items.map(i => `<button type="button" data-wiz="cat" data-v="${esc(i)}" aria-pressed="${W.cat === i}">${esc(i)}</button>`).join('')}</div></div>`).join('')}
+    case 'cat': b = `<h2>買的是哪一類？</h2><div style="display:flex;flex-direction:column;gap:6px"><div class="title">常用</div><div class="catgrid">${COMMON.filter(i => cats().some(g => g.items.includes(i))).map(i => `<button type="button" data-wiz="cat" data-v="${esc(i)}" aria-pressed="${W.cat === i && !(i === LECT_CAT && W.lectOn)}">${esc(i)}</button>`).join('')}${cats().some(g => g.items.includes(LECT_CAT)) ? `<button type="button" data-wiz="cat" data-v="__lect" aria-pressed="${W.cat === LECT_CAT && !!W.lectOn}">講師費（按時數算）</button>` : ''}</div></div><p class="hint" style="font-size:15px">找不到的話，往下看全部類別。</p>${cats().filter(g => g.items.length).map(g => `<div style="display:flex;flex-direction:column;gap:6px"><div>${pill(g.src)}</div><div class="catgrid">${g.items.map(i => `<button type="button" data-wiz="cat" data-v="${esc(i)}" aria-pressed="${W.cat === i}">${esc(i)}</button>`).join('')}</div></div>`).join('')}
       <div class="catgrid"><button type="button" data-wiz="cat" data-v="__other" aria-pressed="${W.other}">其他（自己新增）</button></div>
       ${W.other ? `<label>新類別名稱<input type="text" id="wOther" value="${esc(W.otherName)}" ${inv_}></label><label>經費來源<select id="wOtherSrc">${Object.keys(SRC_CLS).map(s => `<option ${s === W.otherSrc ? 'selected' : ''}>${s}</option>`).join('')}</select></label>${err}${next}` : ''}`; break;
     case 'what': b = W.cat === '幼兒食材'
@@ -1644,6 +1652,7 @@ function wizClick(t) {
   if (a === 'again') { return openWiz() }
   if (a === 'payer') { W.payer = v; W.step++; return wizRender() }
   if (a === 'day') { W.d = +v; W.step++; return wizRender() }
+  if (a === 'cat' && v === '__lect') { W.other = false; W.cat = LECT_CAT; W.src = srcOf(LECT_CAT); W.lectOn = true; W.qty = 1; if (!W.desc) W.desc = '講師費'; W.step++; return wizRender() }
   if (a === 'cat') { if (v === '__other') { W.other = true; W.err = ''; return wizRender() } W.other = false; W.cat = v; W.src = srcOf(v); if (v === '幼兒食材') W.desc = '幼兒食材'; W.step++; return wizRender() }
   if (a === 'lecton') { W.lectOn = v === '1'; if (W.lectOn) W.qty = 1; W.err = ''; return wizRender() }
   if (a === 'lv') { W.lv = v; const h = +($('#wHours') || {}).value || W.hours; W.hours = h; if (h > 0) W.price = Math.round(lectRate(v) * h); W.err = ''; return wizRender() }
@@ -1724,10 +1733,23 @@ $('#fMerge').addEventListener('submit', e => {
       await store.update('vouchers', v1.no, { split2: v2.no, note: join(note, `發票共 ${fmt(g.total)} 元，其中 ${fmt(g.over)} 元由營運收入支應-業務費支付（憑證 ${v2.no}）。`) });
       return [v1, v2];
     })();
-  job.then(vs => { sel.clear(); MG = null; $('#dlgMerge').close(); render(); toast(`已建立憑證 ${vs.map(v => v.no).join('、')}。要印的時候到「更多 → 憑證與列印」。`) })
+  job.then(vs => {
+    sel.clear(); MG = null; $('#dlgMerge').close(); render();
+    const rv = vs.map(v => S().vouchers.find(x => x.no === v.no) || v).find(v => rcvKind(v));
+    if (!rv) return toast(`已建立憑證 ${vs.map(v => v.no).join('、')}。要印的時候到「更多 → 憑證與列印」。`);
+    askRcvNow(rv, vs);
+  })
     .catch(fail('沒有建立成功，請確認網路後再按一次。'))
     .finally(() => { btn.removeAttribute('aria-disabled'); btn.textContent = label === '建立中…' ? '建立憑證' : label });
 });
+// 建立好要附領據的憑證（講師費、外聘督導費）：當場問要不要填領據並列印，不用再去找按鈕
+function askRcvNow(v, vs) {
+  const what = rcvKind(v) === 'lect' ? '講師費' : rcvKind(v) === 'ext' ? '外聘督導費' : '這張憑證';
+  ask(`已建立憑證 ${vs.map(x => x.no).join('、')}`, `<p class="hint" style="font-size:16px">${what}要附<b>領款收據</b>給領款人簽名，現在就可以填寫並列印。</p>
+   <p class="hint" style="font-size:14px">稍後再印：到「憑證與列印」按那張的「列印＋領據」。</p>`, () => { setTimeout(() => printVoucher(S().vouchers.find(x => x.no === v.no) || v)) }, '填領據並列印');
+  const c = $('#dlgAsk [data-close]'), old = c.textContent; c.textContent = '稍後再印';
+  $('#dlgAsk').addEventListener('close', () => { c.textContent = old }, { once: true });
+}
 async function createHrVoucher(data, extra = []) {
   for (let tries = 0; tries < 3; tries++) {
     const v = { no: nextNo(SEL_M.staff.y, SEL_M.staff.m, extra), y: SEL_M.staff.y, m: SEL_M.staff.m, ym: ymNum(SEL_M.staff.y, SEL_M.staff.m), kind: 'hr', cat: null, note: '', printed: false, printedAt: '', deleted: false, createdAt: Date.now(), ...data };
