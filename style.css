@@ -421,6 +421,8 @@ input[type=date]{font:16px var(--font);padding:8px;border:1px solid var(--line);
 .a4 .r3{height:100%;display:grid;grid-template-rows:repeat(3,minmax(0,1fr))}
 .a4 .rcopy{padding:30px 0 8px;overflow:hidden}
 .a4 .rcopy+.rcopy{border-top:1px dashed #000}
+/* 收據每一聯下面四個蓋章欄：經手人、會計、出納、理事長，平均分四格 */
+.a4 .rstamp{display:grid;grid-template-columns:repeat(4,1fr);font-size:14px;margin-top:4px}
 @media print{.printarea .a4:has(.r3){padding:0 16mm}.printarea .a4 .rcopy{padding:9mm 0 2mm}}
 .alertbar .alerthead{border-top:0;font-weight:400}
 .alertbar .alerthead b{font-size:16px}

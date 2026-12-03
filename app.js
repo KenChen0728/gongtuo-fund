@@ -2,7 +2,7 @@ import { createFirebaseStore, createDemoStore } from './data.js';
 import { colName } from './xlsx.js';
 import { sampleData } from './sample.js';
 
-const VERSION = '2026.12.01.2';
+const VERSION = '2026.12.03.1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
@@ -1096,17 +1096,18 @@ function receiptPage(k, no, y, m) {
   if (+f.late) parts.push(`延托費${f.late}元`); if (+f.ins) parts.push(`保險費${f.ins}元`); if (+f.refund) parts.push(`退費${Math.abs(f.refund)}元`);
   // 這位孩子這個月的備註，也印在收據的摘要裡（三聯都有）
   const notes = monthNotes(monthDoc(y, m)).filter(n => n.kid === k.id).map(n => n.text).filter(Boolean);
-  return rcptPage({ no, y, date: kidRcptDate(y, m, k.id), payer: k.name, desc: parts.join('；') + (notes.length ? '\n備註：' + notes.join('；') : ''), total: c.total, third: '第三聯：家長留存聯' });
+  return rcptPage({ no, y, date: kidRcptDate(y, m, k.id), payer: k.name, desc: parts.join('；') + (notes.length ? '\n備註：' + notes.join('；') : ''), total: c.total, third: '第三聯：家長留存聯', fee: true });
 }
-function rcptPage({ no, y, date, payer, desc, total, third }) {
+// fee：月費收據（Hedy 12/03）四個蓋章欄、聯別「公托／帳務／家長」；請款收據（給縣府、協會的）維持原本的聯別和經手人一欄
+function rcptPage({ no, y, date, payer, desc, total, third, fee }) {
   const one = lab => `<div style="display:flex"><div style="flex:1"><h3 style="font-size:18px">${esc(N.full)}</h3><h4 style="margin:2px 0 6px;font-size:16px">收據 RECEIPT</h4>
    <div class="rhead"><span>日期：${rocDate(date)}<br>統一編號：${esc(N.tax)}</span><span>（${y}）${esc(N.short)}收字第 <b>${rcptNo(no)}</b> 號</span></div>
    <table class="rbox"><thead><tr><th style="width:24%">繳款人 PAYER</th><th>摘要 DESCRIPTION</th><th style="width:20%">金額 AMOUNT</th></tr></thead>
    <tbody><tr><td>${esc(payer)}</td><td style="white-space:pre-line">${esc(desc)}</td><td style="text-align:right">$${fmt(total)}</td></tr>
    <tr><td colspan="3" style="height:auto">金額 AMOUNT　新臺幣 ${chNum(total)}</td></tr></tbody></table>
-   <div style="font-size:14px;margin-top:4px">經手人：</div></div><div class="side-note">${lab}</div></div>`;
+   ${fee ? '<div class="rstamp"><span>經手人：</span><span>會計：</span><span>出納：</span><span>理事長：</span></div>' : '<div style="font-size:14px;margin-top:4px">經手人：</div>'}</div><div class="side-note">${lab}</div></div>`;
   // 三聯平均分配：一頁切成三等份，裁切線剛好在 1/3、2/3
-  return `<div class="r3"><div class="rcopy">${one('第一聯：協會留存聯')}</div><div class="rcopy">${one('第二聯：公托留存聯')}</div><div class="rcopy">${one(third)}</div></div>`;
+  return `<div class="r3"><div class="rcopy">${one(fee ? '第一聯：公托留存聯' : '第一聯：協會留存聯')}</div><div class="rcopy">${one(fee ? '第二聯：帳務留存聯' : '第二聯：公托留存聯')}</div><div class="rcopy">${one(third)}</div></div>`;
 }
 // 金額寫法照範本：$1,234；負數 ($1,234)
 const money = v => v == null ? '' : v < 0 ? `<span class="neg">(${'$' + fmt(-v)})</span>` : '$' + fmt(v);
