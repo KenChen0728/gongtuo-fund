@@ -2,7 +2,7 @@ import { createFirebaseStore, createDemoStore } from './data.js';
 import { colName } from './xlsx.js';
 import { sampleData } from './sample.js';
 
-const VERSION = '2026.12.04.1';
+const VERSION = '2026.12.04.2';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
@@ -811,7 +811,7 @@ function report() {
   ${mu ? `<p class="hint" style="font-size:14px">1–${mu} 月是補登的總數，沒有分細項；細項的「已用」要在下方「設定預算」的「啟用前已用」填各項目 1–${mu} 月用掉的金額。</p>` : ''}
   <div class="tablewrap"><table class="wbtable"><thead><tr><th>項目</th><th class="num">預算</th><th class="num">已用</th><th class="num">剩餘</th><th style="min-width:120px">使用率</th></tr></thead>
   <tbody>${wbItems().map(k => { const u = wbUsed(k), b = +(N.budget || {})[k] || 0, p = pct(u, b), cls = p >= 100 ? 'bad' : p >= 90 ? 'warn' : ''; return `<tr><td>${k}</td><td class="num">${fmt(b)}</td><td class="num">${fmt(u)}</td><td class="num ${b - u < 0 ? 'neg' : ''}">${fmt(b - u)}</td><td><div class="kpibar ${cls}"><i style="width:${Math.min(p, 100)}%"></i></div><span class="meta" style="margin:0">${b ? p + '%' : '—'}</span></td></tr>` }).join('')}</tbody></table></div>
-  ${wbMoves().length ? `<div style="font-weight:700">挪用紀錄</div><div class="list">${wbMoves().slice().reverse().map(x => `<div class="row"><div class="main"><div class="title">${esc(x.from)} → ${esc(x.to)}</div><div class="meta"><span>${esc(x.date)}</span></div></div><span class="amount">${fmt(x.amount)}</span><button type="button" class="edit" data-unmove="${esc(x.id)}">還原</button></div>`).join('')}</div>` : ''}
+  ${wbMoves().length ? `<div style="font-weight:700">挪用紀錄</div><div class="list">${wbMoves().slice().reverse().map(x => `<div class="row"><div class="main"><div class="title">${esc(x.from)} → ${esc(x.to)}</div><div class="meta"><span>${esc(x.date)}</span>${x.auto ? '<span>建立憑證時自動挪用</span>' : ''}</div></div><span class="amount">${fmt(x.amount)}</span><button type="button" class="edit" data-unmove="${esc(x.id)}">還原</button></div>`).join('')}</div>` : ''}
   <div class="actions start"><button type="button" class="btn primary" data-move="">挪用預算</button><button type="button" class="btn" data-gobud="1">設定預算</button></div></details>
   ${budgetEditor()}
   </section>`;
@@ -986,7 +986,7 @@ const HELP = [
   { id: 'cash', t: '零用金結算', shot: 'cash', steps: ['每月兩次，到「更多 → 零用金結算」。', '清單列主任代墊的發票，還有生日禮金、考核獎金（主任代墊），照憑證編號排列，會計可以拿著憑證依序對帳。', '預設全部勾選；這次只要結算其中幾張，把其他的勾勾拿掉，沒勾的會留到下一次。', '按「結算到今天」。還有發票沒做憑證、憑證沒印的，會先提醒你。', '結算過的清單在下方「已結算」，可以再列印；結算後才發現問題，按「退回」，發票回到本期改好再重新結算。'] },
   { id: 'staff', t: '人事費', shot: 'staff', steps: ['薪資清冊做好後，到「更多 → 人事費」。', '每位員工填這個月的「薪資總額」，經費來源預設委辦費-人事費。', '委辦人事費不夠時，按那位員工的「拆單」：下面會多兩行，① 填委辦費-人事費付多少，② 營運收入支應-人事費自動算（總額減委辦）。按「儲存本月人事費」時，營運那份會另外建一張「薪資(2)」憑證。', '按「儲存本月人事費」。員工的生日月份在「設定 → 員工名單」填好，生日那個月儲存人事費時會自動建立生日禮金（預設 500 元），首頁也會提醒。', '生日禮金、考核獎金和外聘督導費的憑證要附領款收據：建立後人事費頁最上面會列出「還沒填寫列印」的，按綠色的「列印＋領據」先填領款收據（日期、姓名、服務單位等；地址和身分證字號可以留空給領款人手寫，填了也不會存起來），印成上面粘存單、下面領款收據。', '考核獎金：打開「考核獎金（一次填所有員工）」，選期別，每位員工選等第（優等 5,000、甲等 3,000 會自動帶入，可改），按「建立考核獎金憑證」。', '12 月會多一區「年度年終獎金」，每位員工直接填金額，按「建立年終獎金憑證」一次做好。代班薪資和其他月份的生日禮金、年終獎金在下方「其他人事支出」新增。', '按「匯出人事費明細（Excel）」，下載照協會格式的全年人事費經費明細：每月薪資、薪資(2)、生日禮金、考核獎金、年終獎金每張一列，上面有委辦人事費預算、已用幾 %、剩餘。系統啟用前已用、從 Excel 補登的月份各一列合計（灰底）。看哪一年就匯出哪一年，要匯出去年的，先把月份切到去年。'] },
   { id: 'fee', t: '月費與收據', shot: 'fee', steps: ['名單沿用上個月，月費和餐點費依上課天數和生日自動算。餐點費看孩子到當月 1 號滿幾個月：未滿 6 個月不收、未滿 1 歲 300 元、滿 1 歲 600 元。', '有延托、保險、退費的孩子，按「修改」填寫；退費填負數。延托日期、退費原因（選填）會印在家長簽收單的金額後面。備註會列在月費表下方，也會印在那位孩子的收據摘要裡；打錯了按那則備註的「修改」，收據已經印過的，改完要重印那一張。月費、餐點費預設系統算，要改金額就在「修改」裡的「月費」「餐點費」欄填數字，清空就回到系統算的。', '按「家長簽收單」印這個月給家長簽名的學費明細，一頁 10 位（2 欄 × 5 列）。按「匯出月費 Excel」下載全年的月費表：1～12 月左右排開，每個月有編碼（收據號碼）、座號、姓名、月費、餐費、保險費、延托費、退費、總計、合計和備註，每記一個月就多一個月。', '按「列印收據」，每位孩子一頁三聯。收據號碼在列印時確定，印過的不會再變；每年 1 月從 001 號重新開始。', '收據日期在頁面最上面，預設每月 15 號（遇週末順延），每個月可以自己改；預設幾號在「設定 → 收據」改，優化比、契約價金也可以設不同的預設日。', '每位孩子那一列都寫收據號碼和日期；只印一張就按那一列的「印這張」。', '要一次印好幾張，或改好幾張的日期：按「勾選多張（改日期／一起印）」，勾選後在畫面最下方按「列印勾選的」，或選日期按「套用日期」（只改勾選的，沒勾的維持原日期）。', '頁面下方「請款收據」：1、4、7、10 月會出現優化比（繳款人預設屏東縣政府；1 月是前一年第四期），1、2、7、10 月會出現契約價金（繳款人預設協會）。按「填寫」確認金額、貼上摘要，再按「列印」。其他要開的收據按「＋ 其他收據」。'] },
-  { id: 'report', t: '報表', shot: 'report', steps: ['「年度經費報表」照每月報表的格式，自動算每月收入、支出、損益，和委辦費、行管費用了幾 %。', '優化比、提升托育品質、縣府補助款到帳時，按「＋ 新增撥款收入」；補助款要選期別（第一期、第二期⋯），每一期各一列。', '按「列印（A4 橫式）」印一頁；按「匯出 Excel」下載和原本格式一樣的 Excel（標楷體、顏色、公式），有三個分頁：每月報表、人事費明細、業務費明細。', '委辦業務費有項目快用完或超支時，報表頁會列出「不夠用的項目」，按「補足」選要從哪一項轉出、金額，業務費總額不變；挪用紀錄可以還原。', '系統啟用前的月份，按「從 Excel 補登」選原本的經費明細檔，核對數字後按「補登」。補登之後才在系統新增的憑證、撥款收入會自動加上去；Excel 那個月沒有月費的，用系統算的月費。Excel 裡系統沒有固定位置的列（例如開辦費）可以勾選匯入成「其他經費來源」，列在報表最下方，連年度預算一起帶入；已經補登過的話，選「只加入勾選的其他經費來源」，原本的數字不會動。要交縣府時按「產出核銷報表」。'] },
+  { id: 'report', t: '報表', shot: 'report', steps: ['「年度經費報表」照每月報表的格式，自動算每月收入、支出、損益，和委辦費、行管費用了幾 %。', '優化比、提升托育品質、縣府補助款到帳時，按「＋ 新增撥款收入」；補助款要選期別（第一期、第二期⋯），每一期各一列。', '按「列印（A4 橫式）」印一頁；按「匯出 Excel」下載和原本格式一樣的 Excel（標楷體、顏色、公式），有三個分頁：每月報表、人事費明細、業務費明細。', '委辦業務費有項目快用完或超支時，報表頁會列出「不夠用的項目」，按「補足」選要從哪一項轉出、金額，業務費總額不變；挪用紀錄可以還原。', '合併成憑證時委辦業務費不夠：只剩一個項目還有錢時，系統自動把那項的錢挪過來、不夠的部分拆給營運收入支應-業務費；每一項都沒錢時，整張改由營運收入支應付；兩項以上各剩一點時，要自己挪錢或選拆單。', '系統啟用前的月份，按「從 Excel 補登」選原本的經費明細檔，核對數字後按「補登」。補登之後才在系統新增的憑證、撥款收入會自動加上去；Excel 那個月沒有月費的，用系統算的月費。Excel 裡系統沒有固定位置的列（例如開辦費）可以勾選匯入成「其他經費來源」，列在報表最下方，連年度預算一起帶入；已經補登過的話，選「只加入勾選的其他經費來源」，原本的數字不會動。要交縣府時按「產出核銷報表」。'] },
   { id: 'trash', t: '刪錯了怎麼辦', shot: 'trash', steps: ['刪除的發票、取消的憑證會在「更多 → 垃圾桶」放 30 天。', '按「救回」就回到原本的地方，任何一台裝置都能救。', '剛刪掉時，畫面下方的提示也有「復原」可以按。', '憑證做錯想沿用同一個編號：先取消憑證，再到垃圾桶按「永久刪除」，下一張新做的憑證就會用這個編號。'] },
   { id: 'backup', t: '備份與還原', shot: 'backup', steps: ['建議每個月到「更多 → 設定 → 備份」按「下載備份」，存到電腦。', '萬一資料被改錯，按「從備份還原」，選那個備份檔。', '還原前會先自動下載一份目前的資料，還原錯了還能再還原回來。', '備份之後才新增的資料不會被刪掉。', '管理者每月 25 號起會看到提醒，到「設定 → 備份」按「一次下載四間」，會下載四間的每月報表（Excel）和備份（還原用）兩個檔案。還原時選這個四間的備份檔也可以，會自動取出目前這間。', '協會出納要四間的月費：管理者到「設定 → 備份」按「四間的月費（Excel）」，或在月費頁按「管理者：四間月費 Excel」（匯出月費頁正在看的那一年）。一個檔案、一間一張工作表，1～12 月左右排開。'] },
   { id: 'install', t: '安裝成 App', steps: ['iPhone、iPad：用 Safari 開啟，按分享 →「加入主畫面」。', 'Android：用 Chrome 開啟，按右上選單 →「加到主畫面」或「安裝應用程式」。', '電腦（Windows、Mac、Chromebook）：用 Chrome 或 Edge 開啟，按網址列右邊的安裝圖示。', '從 LINE 點開的話，請先選「用預設瀏覽器開啟」，登入才會留下來。'] },
@@ -1678,13 +1678,24 @@ $('#dlgWiz').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isCo
 /* ===== 合併成憑證 ===== */
 const autoDesc = list => { const cat = list[0].cat; if (cat === '幼兒食材') return '幼兒食材'; if (/外聘督導/.test(cat)) return [...new Set(list.map(x => `${x.m}/${x.d}${x.desc}`))].join('、'); return cat + '：' + [...new Set(list.map(x => x.desc))].join('、'); };
 /* 委辦業務費超支防呆（Hedy 11/23）：建立憑證時那一項會變負數，就要先選「從其他項目挪錢」或「拆成兩張憑證」
-   （委辦那張付到剩餘為止、發票貼這張；營運收入支應-業務費那張付超出的部分，類別沿用、編號接下一號）。不能照樣建立。 */
+   （委辦那張付到剩餘為止、發票貼這張；營運收入支應-業務費那張付超出的部分，類別沿用、編號接下一號）。不能照樣建立。
+   自動處理（Ken 12/04）：委辦業務費只剩「一個項目」還有錢時不用選，直接幫忙處理——
+   這個項目就是有錢的那項 → 自動拆單；這個項目沒錢、另外剛好一項有錢 → 先自動把那項的錢挪過來，不夠再拆單；
+   每一項都沒錢 → 整張改由營運收入支應付。兩項以上各剩一點時，照原本自己挪錢或選拆單。 */
 let MG = null;
 function mergeGuardCalc(list) {
   const f = list[0], total = list.reduce((a, x) => a + amt(x), 0);
   if (!f || f.src !== '委辦費-業務費' || !+N.wbBizTotal || !wbItems().includes(f.cat)) return null;
   const left = wbLeft(f.cat); if (total <= left) return null;
-  return { cat: f.cat, total, left: Math.max(0, left), over: total - Math.max(0, left), split: false };
+  const g = { cat: f.cat, total, left: Math.max(0, left), over: total - Math.max(0, left), split: false, auto: '' };
+  const rich = wbItems().filter(k => wbLeft(k) > 0);
+  if (left > 0 && rich.length === 1) { g.split = true; g.auto = 'split' }
+  else if (left <= 0 && !rich.length) { g.split = true; g.auto = 'whole' }
+  else if (left <= 0 && rich.length === 1) {
+    const mv = Math.min(wbLeft(rich[0]), total);
+    Object.assign(g, { split: true, auto: 'move', moveFrom: rich[0], moveAmt: mv, left: mv, over: total - mv });
+  }
+  return g;
 }
 function mergeGuardShow() {
   const box = $('#mGuard'), go = $('#mGo'), list = [...sel].map(id => S().invoices.find(x => x.id === id)).filter(Boolean);
@@ -1692,6 +1703,18 @@ function mergeGuardShow() {
   box.hidden = !MG;
   if (!MG) { go.removeAttribute('aria-disabled'); go.textContent = '建立憑證'; $('#mNo').textContent = nextNo(); return }
   const n1 = nextNo(), n2 = nextNo(CY, CM, [n1]), whole = MG.left <= 0;
+  if (MG.auto) {
+    const mvLine = MG.auto === 'move' ? `<div>先從「${esc(MG.moveFrom)}」挪 <b>${fmt(MG.moveAmt)}</b> 元到「${esc(MG.cat)}」（挪用紀錄在「報表」，可以還原）</div>` : '';
+    const plan = whole ? `<div>${esc(n1)}　營運收入支應-業務費　<b>${fmt(MG.total)}</b>（類別「${esc(MG.cat)}」，發票貼這張）</div>`
+      : MG.over <= 0 ? `<div>${esc(n1)}　委辦費-業務費　<b>${fmt(MG.total)}</b></div>`
+      : `<div>${esc(n1)}　委辦費-業務費　<b>${fmt(MG.left)}</b>（發票貼這張）</div><div>${esc(n2)}　營運收入支應-業務費　<b>${fmt(MG.over)}</b>（類別「${esc(MG.cat)}」）</div>`;
+    const why = MG.auto === 'whole' ? '委辦業務費每一項都沒有餘額了，這張整張改由營運收入支應付。'
+      : MG.auto === 'move' ? `「${esc(MG.cat)}」已經沒有餘額，委辦業務費只剩「${esc(MG.moveFrom)}」還有 ${fmt(wbLeft(MG.moveFrom))} 元，已自動處理：`
+      : `「${esc(MG.cat)}」只剩 ${fmt(MG.left)} 元，這張 ${fmt(MG.total)} 元，已自動拆成兩張：`;
+    box.innerHTML = `<b>${why}</b><div class="mgplan">${mvLine}${plan}</div>`;
+    go.textContent = whole ? '建立憑證（營運收入支應）' : MG.over > 0 ? '建立兩張憑證' : '建立憑證';
+    go.removeAttribute('aria-disabled'); return;
+  }
   box.innerHTML = `<b>${esc(MG.cat)}${whole ? '已經沒有餘額' : `只剩 ${fmt(MG.left)} 元`}，這張 ${fmt(MG.total)} 元，做了會超支 ${fmt(MG.over)} 元。</b>請先選一種處理方式：
    <div class="mgopts"><button type="button" class="btn" id="mgMove">從其他項目挪錢</button><button type="button" class="btn" id="mgSplit" aria-pressed="${MG.split}">${MG.split ? '✓ ' : ''}${whole ? '整張改由營運收入支應付' : '拆成兩張憑證'}</button></div>
    ${MG.split ? `<div class="mgplan">${whole ? `<div>${esc(n1)}　營運收入支應-業務費　<b>${fmt(MG.total)}</b>（類別「${esc(MG.cat)}」，發票貼這張）</div>` : `<div>${esc(n1)}　委辦費-業務費　<b>${fmt(MG.left)}</b>（發票貼這張）</div><div>${esc(n2)}　營運收入支應-業務費　<b>${fmt(MG.over)}</b>（類別「${esc(MG.cat)}」）</div>`}</div>` : ''}`;
@@ -1723,12 +1746,21 @@ $('#fMerge').addEventListener('submit', e => {
   const list = [...sel].map(id => S().invoices.find(x => x.id === id)).filter(Boolean).sort((a, b) => a.ym - b.ym || a.d - b.d);
   const btn = $('#mGo');
   if (btn.getAttribute('aria-disabled') === 'true') return toast(MG ? `${MG.cat}的委辦費不夠，請先選「從其他項目挪錢」或「${MG.left <= 0 ? '整張改由營運收入支應付' : '拆成兩張憑證'}」。` : '建立中，請稍候。');
-  const desc = $('#mDesc').value.trim(), note = $('#mNote').value.trim(), g = MG && MG.split ? { ...MG } : null, label = btn.textContent;
+  const desc = $('#mDesc').value.trim(), g = MG && MG.split ? { ...MG } : null, label = btn.textContent; let note = $('#mNote').value.trim();
   btn.setAttribute('aria-disabled', 'true'); btn.textContent = '建立中…';
   const join = (a, b) => [a, b].filter(Boolean).join('　');
+  const moved = g && g.auto === 'move' ? `已自動從「${g.moveFrom}」挪 ${fmt(g.moveAmt)} 元到「${g.cat}」。` : '';
+  const doMove = () => {
+    if (!moved) return Promise.resolve();
+    const B = { ...(N.budget || {}) }; B[g.moveFrom] = (+B[g.moveFrom] || 0) - g.moveAmt; B[g.cat] = (+B[g.cat] || 0) + g.moveAmt;
+    return store.setSettings({ budget: B, wbMoves: [...(N.wbMoves || []), { id: Date.now().toString(36), y: CY, date: TODAY, from: g.moveFrom, to: g.cat, amount: g.moveAmt, auto: true }] });
+  };
+  if (moved) note = join(note, moved);
   const job = !g ? createInvVoucher(list, desc, note).then(v => [v])
+    : moved && g.over <= 0 ? doMove().then(() => createInvVoucher(list, desc, note)).then(v => [v])
     : g.left <= 0 ? createInvVoucher(list, desc, join(note, `委辦費-業務費「${g.cat}」已無餘額，整張由營運收入支應-業務費支付。`), { src: '營運收入支應-業務費', srcFrom: '委辦費-業務費' }).then(v => [v])
     : (async () => {
+      await doMove();
       const v1 = await createInvVoucher(list, desc, note, { amount: g.left });
       const v2 = await createInvVoucher(list, desc, join('', `發票正本附於憑證 ${v1.no}（委辦費-業務費）；發票共 ${fmt(g.total)} 元，本張支付超出委辦預算的 ${fmt(g.over)} 元。`), { src: '營運收入支應-業務費', amount: g.over, ids: [], splitOf: v1.no }, [v1.no]);
       await store.update('vouchers', v1.no, { split2: v2.no, note: join(note, `發票共 ${fmt(g.total)} 元，其中 ${fmt(g.over)} 元由營運收入支應-業務費支付（憑證 ${v2.no}）。`) });
