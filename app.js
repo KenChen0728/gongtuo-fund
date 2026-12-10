@@ -2,7 +2,7 @@ import { createFirebaseStore, createDemoStore } from './data.js';
 import { colName } from './xlsx.js';
 import { sampleData } from './sample.js';
 
-const VERSION = '2026.12.07.1';
+const VERSION = '2026.12.10.1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
@@ -85,6 +85,7 @@ const LECT_CAT = '專業提升研習費';
 const LECT_LV = [{ k: 'staff', t: '公托員工', def: 800 }, { k: 'assoc', t: '協會員工', def: 1000 }, { k: 'ext', t: '外聘講師', def: 2000 }];
 const lectRate = k => { const v = +((N.lectRates || {})[k]); const d = LECT_LV.find(x => x.k === k); return v > 0 ? v : d ? d.def : 0 };
 const lectLvName = k => (LECT_LV.find(x => x.k === k) || {}).t || '';
+const VINV_LOADED = new Set();   // 已另外讀過發票的舊憑證
 const vInvs = v => (v.ids || []).map(id => S().invoices.find(x => x.id === id)).filter(Boolean);
 const isLectV = v => v.kind === 'inv' && vInvs(v).some(x => x.lect);
 const isExtV = v => v.kind === 'inv' && (/外聘督導/.test(v.cat || '') || (v.ids || []).some(id => /外聘督導/.test((S().invoices.find(x => x.id === id) || {}).cat || '')));
@@ -2278,6 +2279,11 @@ document.addEventListener('click', e => {
   }
   if (t.dataset.vinv) {          // 憑證的「修改」：一張發票直接改；好幾張先選要改哪一張
     const v = S().vouchers.find(x => x.no === t.dataset.vinv), list = (v.ids || []).map(id => S().invoices.find(x => x.id === id)).filter(Boolean);
+    if (!list.length && (v.ids || []).length && !VINV_LOADED.has(v.no)) {   // 舊憑證的發票還沒載入：先讀進來再打開
+      VINV_LOADED.add(v.no); toast('讀取這張憑證的發票…');
+      return store.loadVoucherInvoices(v.no).then(n => { const b = n && document.querySelector(`[data-vinv="${CSS.escape(v.no)}"]`); if (b) b.click(); else if (!n) toast('找不到這張憑證的發票，可能已經刪除。') })
+        .catch(e => { VINV_LOADED.delete(v.no); fail('讀取失敗，請確認網路後再試一次。')(e) });
+    }
     if (list.length === 1) return editInvGuard(list[0].id);
     return ask(`修改憑證 ${v.no} 的發票`, `<p class="hint">這張憑證有 ${list.length} 張發票，要改哪一張？改了金額，憑證金額會一起更新。</p><div class="list">${list.map(x => `<div class="row"><div class="main"><div class="title">${esc(x.cat === '幼兒食材' && x.food ? x.food : x.desc)}</div><div class="meta"><span>${x.m}/${x.d}</span>${x.qty > 1 ? `<span>${x.qty} × ${fmt(x.price)}</span>` : ''}</div></div><span class="amount">${fmt(amt(x))}</span><button type="button" class="edit" data-edit="${x.id}">修改</button></div>`).join('')}</div>`, () => {}, null);
   }

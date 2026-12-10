@@ -38,7 +38,7 @@ export async function createFirebaseStore({ year, ym }) {
   let nid = null, unsubs = [], listener = null, onStatus = () => {};
   let state = emptyState();
   let pending = 0;
-  const inv = { win: new Map(), open: new Map(), trash: new Map() };   // 發票由三個查詢合併
+  const inv = { win: new Map(), open: new Map(), trash: new Map(), pet: new Map(), extra: new Map() };   // 發票由幾個查詢合併
   const base = () => F.doc(db, 'nurseries', nid);
   const col = c => F.collection(db, 'nurseries', nid, c);
   const emit = () => listener && listener(state);
@@ -49,7 +49,7 @@ export async function createFirebaseStore({ year, ym }) {
   };
 
   function mergeInvoices() {
-    const m = new Map([...inv.win, ...inv.open, ...inv.trash]);
+    const m = new Map([...inv.extra, ...inv.pet, ...inv.win, ...inv.open, ...inv.trash]);
     state.invoices = [...m.values()];
   }
   function watch() {
@@ -68,6 +68,9 @@ export async function createFirebaseStore({ year, ym }) {
     snapList(F.query(col('invoices'), F.where('ym', '>=', fromYm)), s => { inv.win = new Map(toArr(s).map(x => [x.id, x])); mergeInvoices(); state.loaded.invoices = true; emit(); });
     snapList(F.query(col('invoices'), F.where('voucher', '==', null)), s => { inv.open = new Map(toArr(s).map(x => [x.id, x])); mergeInvoices(); emit(); });
     snapList(F.query(col('invoices'), F.where('deleted', '==', true)), s => { inv.trash = new Map(toArr(s).map(x => [x.id, x])); mergeInvoices(); emit(); });
+    // 主任代墊、還沒結算的發票不管多久以前都要載入：發票日期在兩個月前、做成憑證後，原本會從零用金清單消失（12/10 萬丹回報）
+    unsubs.push(F.onSnapshot(F.query(col('invoices'), F.where('payer', '==', '主任'), F.where('settled', '==', null)),
+      s => { inv.pet = new Map(toArr(s).map(x => [x.id, x])); mergeInvoices(); emit(); }, e => console.warn('零用金發票讀取失敗', e)));
     // 憑證、結算、收入：今年（一月時連去年一起）
     const fromY = ym % 100 === 1 ? year - 1 : year;
     snapList(F.query(col('vouchers'), F.where('y', '>=', fromY)), s => { state.vouchers = toArr(s); state.loaded.vouchers = true; emit(); });
@@ -98,7 +101,12 @@ export async function createFirebaseStore({ year, ym }) {
         } catch (e) { cb({ error: e.code || e.message }); }
       });
     },
-    switchNursery(n) { nid = n; state = emptyState(); inv.win = new Map(); inv.open = new Map(); inv.trash = new Map(); watch(); emit(); },
+    switchNursery(n) { nid = n; state = emptyState(); for (const k in inv) inv[k] = new Map(); watch(); emit(); },
+    // 舊憑證的發票不在近期範圍時，按「修改」再另外讀那張憑證的發票（只讀幾筆）
+    async loadVoucherInvoices(no) {
+      const snap = await F.getDocs(F.query(col('invoices'), F.where('voucher', '==', no)));
+      snap.docs.forEach(d => inv.extra.set(d.id, { id: d.id, ...d.data() })); mergeInvoices(); emit(); return snap.size;
+    },
     async login(serial) {
       const c = serialToCred(serial);
       if (!c) throw { code: 'format' };
@@ -170,6 +178,7 @@ export function createDemoStore(sample) {
   return {
     mode: 'demo',
     get state() { return state; },
+    loadVoucherInvoices() { return Promise.resolve(0); },
     onData(cb) { listener = cb; },
     onStatus(cb) { onStatus = cb; },
     onAuth(cb) {
