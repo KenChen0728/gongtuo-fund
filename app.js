@@ -2,7 +2,7 @@ import { createFirebaseStore, createDemoStore } from './data.js';
 import { colName } from './xlsx.js';
 import { sampleData } from './sample.js';
 
-const VERSION = '2026.12.14.1';
+const VERSION = '2026.12.14.2';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
@@ -244,18 +244,20 @@ function sysMonth(y, m) {
   return r;
 }
 /* 補登的月份：Excel 的數字，再加上補登之後才在系統新增的憑證、撥款收入。
-   Excel 這個月沒有月費（或人事費）時，改用系統裡的月費（或人事費）。 */
+   Excel 這個月沒有月費（或人事費）時，改用系統裡的月費（或人事費）。
+   月費頁已經用來開收據的月份（印過收據），月費改用月費頁的應收，之後在月費頁改的金額才會跟著進報表（12/14 萬丹 11 月 252,729 vs Excel 252,619）。 */
 const manualAt = (y, m) => +((monthDoc(y, m).manual || {}).at) || 0;
 const addedAfterImport = x => (x.createdAt || 0) > manualAt(x.y, x.m);
 function manualExtra(y, m) {
   const r = emptyMonth(), at = manualAt(y, m);
   for (const x of (monthDoc(y, m).manual || {}).rows || []) { const a = +x.a || 0; if (x.k === 'sub') r.sub[x.l] = (r.sub[x.l] || 0) + a; else if (x.k === 'cus' || x.k === 'cusIn') r[x.k][x.l] = (r[x.k][x.l] || 0) + a; else if (x.k in r && typeof r[x.k] === 'number') r[x.k] += a; }
   const vs = vouchersOf(y, m).filter(v => (v.createdAt || 0) > at), inc = incomesOf(y, m).filter(x => (x.createdAt || 0) > at);
-  const sysFee = !r.fee && feeTotal(y, m) > 0, sysPay = !r.wbHR && !r.opHR && !!monthDoc(y, m).payroll;
-  if (sysFee) r.fee = feeTotal(y, m);
+  const d = monthDoc(y, m), feeSys = feeTotal(y, m), feeXls = r.fee;
+  const sysFee = feeSys > 0 && (!r.fee || !!d.rcptPrinted || Object.keys(d.rcptNos || {}).length > 0 || !!d.rcptStart), sysPay = !r.wbHR && !r.opHR && !!monthDoc(y, m).payroll;
+  if (sysFee) r.fee = feeSys;
   if (sysPay) addPayroll(r, y, m);
   addIncomes(r, inc); addVouchers(r, vs);
-  return { r, vs, inc, sysFee, sysPay };
+  return { r, vs, inc, sysFee, sysPay, feeXls };
 }
 const manualMonth = (y, m) => manualExtra(y, m).r;
 const manualPayroll = (y, m) => m <= manualUntil(y) && manualExtra(y, m).sysPay;   // 補登月份但人事費用系統的
@@ -824,7 +826,7 @@ function addedNote(y) {
   const mu = manualUntil(y), out = [];
   for (let m = 1; m <= mu; m++) {
     const x = manualExtra(y, m), parts = [];
-    if (x.sysFee) parts.push(`月費 ${fmt(x.r.fee)}（Excel 沒有，用系統的）`);
+    if (x.sysFee) parts.push(x.feeXls ? `月費 ${fmt(x.r.fee)}（用月費頁的應收${x.feeXls !== x.r.fee ? `，Excel 是 ${fmt(x.feeXls)}` : ''}）` : `月費 ${fmt(x.r.fee)}（Excel 沒有，用系統的）`);
     if (x.sysPay) parts.push('人事費（Excel 沒有，用系統的）');
     if (x.vs.length) parts.push(`憑證 ${x.vs.length} 張共 ${fmt(x.vs.reduce((a, v) => a + (+v.amount || 0), 0))}`);
     if (x.inc.length) parts.push(`撥款收入 ${fmt(x.inc.reduce((a, v) => a + (+v.amount || 0), 0))}`);
