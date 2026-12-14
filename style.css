@@ -424,6 +424,9 @@ input[type=date]{font:16px var(--font);padding:8px;border:1px solid var(--line);
 /* 收據每一聯下面四個蓋章欄：經手人、會計、出納、理事長，平均分四格 */
 .a4 .rstamp{display:grid;grid-template-columns:repeat(4,1fr);font-size:14px;margin-top:4px}
 @media print{.printarea .a4:has(.r3){padding:0 16mm}.printarea .a4 .rcopy{padding:9mm 0 2mm}}
+/* 摘要太長時（fitRcpt 加 tight）：抬頭和上方留白縮小，讓三聯各自放得下 */
+.a4 .rcopy.tight{padding-top:14px}.a4 .rcopy.tight h3{font-size:16px!important}.a4 .rcopy.tight h4{font-size:14px!important;margin:0 0 2px!important}
+@media print{.printarea .a4 .rcopy.tight{padding-top:4mm}}
 .alertbar .alerthead{border-top:0;font-weight:400}
 .alertbar .alerthead b{font-size:16px}
 .alertbar .alerthead span{font-size:14px;font-weight:700;white-space:nowrap}

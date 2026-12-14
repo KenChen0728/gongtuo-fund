@@ -2,7 +2,7 @@ import { createFirebaseStore, createDemoStore } from './data.js';
 import { colName } from './xlsx.js';
 import { sampleData } from './sample.js';
 
-const VERSION = '2026.12.10.1';
+const VERSION = '2026.12.14.1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
@@ -1105,12 +1105,31 @@ function receiptPage(k, no, y, m) {
 function rcptPage({ no, y, date, payer, desc, total, third, fee }) {
   const one = lab => `<div style="display:flex"><div style="flex:1"><h3 style="font-size:18px">${esc(N.full)}</h3><h4 style="margin:2px 0 6px;font-size:16px">收據 RECEIPT</h4>
    <div class="rhead"><span>日期：${rocDate(date)}<br>統一編號：${esc(N.tax)}</span><span>（${y}）${esc(N.short)}收字第 <b>${rcptNo(no)}</b> 號</span></div>
-   <table class="rbox"><thead><tr><th style="width:24%">繳款人 PAYER</th><th>摘要 DESCRIPTION</th><th style="width:20%">金額 AMOUNT</th></tr></thead>
-   <tbody><tr><td>${esc(payer)}</td><td style="white-space:pre-line">${esc(desc)}</td><td style="text-align:right">$${fmt(total)}</td></tr>
+   <table class="rbox"><thead><tr><th style="width:19%">繳款人 PAYER</th><th>摘要 DESCRIPTION</th><th style="width:16%">金額 AMOUNT</th></tr></thead>
+   <tbody><tr><td>${esc(payer)}</td><td class="rdesc" style="white-space:pre-line">${esc(desc)}</td><td style="text-align:right">$${fmt(total)}</td></tr>
    <tr><td colspan="3" style="height:auto">金額 AMOUNT　新臺幣 ${chNum(total)}</td></tr></tbody></table>
    ${!fee ? '<div class="rstamp"><span>經手人：</span><span>會計：</span><span>出納：</span><span>理事長：</span></div>' : '<div style="font-size:14px;margin-top:4px">經手人：</div>'}</div><div class="side-note">${lab}</div></div>`;
   // 三聯平均分配：一頁切成三等份，裁切線剛好在 1/3、2/3
   return `<div class="r3"><div class="rcopy">${one('第一聯：公托留存聯')}</div><div class="rcopy">${one('第二聯：帳務留存聯')}</div><div class="rcopy">${one(third)}</div></div>`;
+}
+/* 收據摘要字太多時，三聯各自塞不下（下面的蓋章欄會被切掉，Ken 12/14）：依序 ① 摘要縮行距 ② 抬頭和上方留白縮小
+   ③ 摘要、繳款人的字縮小（最小 11px），蓋章欄下面至少留 1 公分蓋章。還是放不下就提醒把摘要改短。
+   畫面和列印的 .a4 尺寸一樣（794px＝210mm），在畫面上量；列印的上邊距多約 4px，所以多留 6px */
+function fitRcpt(root) {
+  let over = false;
+  root.querySelectorAll('.r3 .rcopy').forEach(box => {
+    const inner = box.firstElementChild, tds = [...box.querySelectorAll('.rbox tbody tr:first-child td')];
+    box.classList.remove('tight'); tds.forEach(td => { td.style.fontSize = ''; td.style.lineHeight = '' });
+    const avail = () => { const cs = getComputedStyle(box); return box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 6 - 38 };
+    if (inner.offsetHeight <= avail()) return;
+    tds.forEach(td => { td.style.lineHeight = '1.3' });
+    if (inner.offsetHeight <= avail()) return;
+    box.classList.add('tight');
+    let size = parseFloat(getComputedStyle(tds[1] || box).fontSize) || 15;
+    while (inner.offsetHeight > avail() && size > 11) { size -= 0.5; tds.forEach(td => { td.style.fontSize = size + 'px' }) }
+    if (inner.offsetHeight > avail()) over = true;
+  });
+  return over;
 }
 // 金額寫法照範本：$1,234；負數 ($1,234)
 const money = v => v == null ? '' : v < 0 ? `<span class="neg">(${'$' + fmt(-v)})</span>` : '$' + fmt(v);
@@ -1331,6 +1350,7 @@ function openPreview(o) {
   if (!$('#dlgPrint').open) $('#dlgPrint').showModal();
   const keep = o.keep ? PV.i : 0;
   $('#pvStrip').innerHTML = PV.pages.length ? PV.pages.map(p => `<div class="a4slot"><div class="a4box"><div class="a4${PV.land ? ' land' : ''}">${p}</div></div></div>`).join('') : '<div class="a4slot"><div class="empty" style="margin:24px">這一批沒有勾選的頁面。</div></div>';
+  if (fitRcpt($('#pvStrip'))) toast('收據摘要太長，縮到最小字還是放不下，印出來下面會被切掉，請把摘要改短一點。');
   pvFit(); pvGo(keep, false);
 }
 const PV_STEPS = [.3, .4, .5, .6, .75, .9, 1, 1.25, 1.5];
@@ -1382,6 +1402,8 @@ function pvGo(i, anim = true) {
 $('#pGo').onclick = async () => {
   if (!PV.pages.length) return toast('這一批沒有勾選要印的頁面。');
   $('#printArea').innerHTML = PV.pages.map(p => `<div class="a4${PV.land ? ' land' : ''}">${p}</div>`).join('');
+  try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 2000))]) } catch (e) { }
+  if ($('#printArea .r3')) { const pa = $('#printArea'); pa.style.cssText = 'display:block;position:fixed;left:-10000px;top:0'; fitRcpt(pa); pa.style.cssText = '' }
   $('#pageSize').textContent = PV.land ? '@page{size:A4 landscape;margin:0}' : '';
   try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 2000))]) } catch (e) { }   // 等字型載好再印
   window.print();
