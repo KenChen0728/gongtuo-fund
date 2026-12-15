@@ -2,7 +2,7 @@ import { createFirebaseStore, createDemoStore } from './data.js';
 import { colName } from './xlsx.js';
 import { sampleData } from './sample.js';
 
-const VERSION = '2026.12.14.2';
+const VERSION = '2026.12.15.1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
@@ -1083,17 +1083,43 @@ function printVoucher(v) {
     setTimeout(() => openPreview({ title: `支出憑證＋領款收據 ${v.no}`, pages: [voucherSheet(v, rr)], onPrint: done }));
   }, '預覽列印');
 }
+/* 表格太長時自動分頁（Ken 12/15，公正 12 月結報清單超過一頁、下面被切掉）：
+   在畫面外放一張和列印一樣大的 A4 量高度，一頁放到滿就換下一頁；每頁都有標題和表頭，續頁標「（續）」，
+   合計和簽章只在最後一頁。firstCell：每頁第一列後面要加的合併格（結報清單的餘額）。多留 24px 給列印字型的差異 */
+function tablePages({ top, thead, rows, foot, after = '', firstCell }) {
+  const meas = document.createElement('div'); meas.className = 'a4'; meas.style.cssText = 'position:fixed;left:-10000px;top:0;transform:none;height:auto';
+  document.body.appendChild(meas);
+  const build = (pi, rs, last) => `${top(pi)}<table>${thead}<tbody>${rs.map((r, i) => i === 0 && firstCell ? r.replace(/<\/tr>$/, firstCell(pi, rs.length) + '</tr>') : r).join('')}${last ? foot : ''}</tbody></table>${last ? after : ''}`;
+  const fits = h => { meas.innerHTML = h; return meas.offsetHeight <= 1123 - 24 };   // .a4 高 1123px（297mm）
+  const pages = []; let i = 0, pi = 0;
+  try {
+    while (true) {
+      if (fits(build(pi, rows.slice(i), true)) || rows.length - i <= 1) { pages.push(build(pi, rows.slice(i), true)); break }
+      let k = 1; while (i + k < rows.length - 1 && fits(build(pi, rows.slice(i, i + k + 1), false))) k++;
+      pages.push(build(pi, rows.slice(i, i + k), false)); i += k; pi++;
+    }
+  } finally { meas.remove() }
+  return pages;
+}
 function cashSheet(rows, title, y, m) {
-  const t = rows.reduce((a, x) => a + amt(x), 0);
-  return `<h3>${esc(N.short)}公托${y}年 ${m}月業務費代墊金結報清單</h3><div style="text-align:center;margin:4px 0 10px">${esc(title)}</div>
-  <table><thead><tr><th>月</th><th>日</th><th>內容</th><th>數量</th><th>單價</th><th>總價</th><th>餘額</th></tr></thead>
-  <tbody>${rows.map((x, i) => `<tr><td>${x.m}</td><td>${x.d}</td><td>${esc(x.cat)}${x.cat === '幼兒食材' ? '' : '：' + esc(x.desc)}</td><td>${x.qty > 1 ? x.qty : ''}</td><td>${x.qty > 1 ? fmt(x.price) : ''}</td><td style="text-align:right">${fmt(amt(x))}</td>${i === 0 ? `<td rowspan="${rows.length}" style="text-align:center">${fmt(N.petty - t)}</td>` : ''}</tr>`).join('')}
-  <tr><td colspan="5" style="text-align:center;font-weight:700">合計</td><td style="text-align:right;font-weight:700">${fmt(t)}</td><td></td></tr></tbody></table>
-  <div style="margin-top:16px;line-height:2.4">製表：<br>經手人：<br>覆核：</div>`;
+  const t = rows.reduce((a, x) => a + amt(x), 0), bal = N.petty - t;
+  return tablePages({
+    top: pi => `<h3>${esc(N.short)}公托${y}年 ${m}月業務費代墊金結報清單${pi ? '（續）' : ''}</h3><div style="text-align:center;margin:4px 0 10px">${esc(title)}</div>`,
+    thead: '<thead><tr><th>月</th><th>日</th><th>內容</th><th>數量</th><th>單價</th><th>總價</th><th>餘額</th></tr></thead>',
+    rows: rows.map(x => `<tr><td>${x.m}</td><td>${x.d}</td><td>${esc(x.cat)}${x.cat === '幼兒食材' ? '' : '：' + esc(x.desc)}</td><td>${x.qty > 1 ? x.qty : ''}</td><td>${x.qty > 1 ? fmt(x.price) : ''}</td><td style="text-align:right">${fmt(amt(x))}</td></tr>`),
+    firstCell: (pi, n) => `<td rowspan="${n}" style="text-align:center">${pi ? '' : fmt(bal)}</td>`,
+    foot: `<tr><td colspan="5" style="text-align:center;font-weight:700">合計</td><td style="text-align:right;font-weight:700">${fmt(t)}</td><td></td></tr>`,
+    after: '<div style="margin-top:16px;line-height:2.4">製表：<br>經手人：<br>覆核：</div>',
+  });
 }
 function foodSheet(y, m) {
   const f = invoices().filter(x => x.cat === '幼兒食材' && x.y === y && x.m === m).sort((a, b) => a.d - b.d);
-  return `<h3>${y}年${m}月份食材費統計</h3><br><table><thead><tr><th>月</th><th>日</th><th>內容</th><th>總價</th></tr></thead><tbody>${f.map(x => `<tr><td>${x.m}</td><td>${x.d}</td><td>幼兒食材（${esc(x.food)}）</td><td style="text-align:right">${fmt(amt(x))}</td></tr>`).join('')}<tr><td colspan="3" style="text-align:right;font-weight:700">合計</td><td style="text-align:right;font-weight:700">${fmt(f.reduce((a, x) => a + amt(x), 0))}</td></tr></tbody></table>`;
+  return tablePages({
+    top: pi => `<h3>${y}年${m}月份食材費統計${pi ? '（續）' : ''}</h3><br>`,
+    thead: '<thead><tr><th>月</th><th>日</th><th>內容</th><th>總價</th></tr></thead>',
+    rows: f.map(x => `<tr><td>${x.m}</td><td>${x.d}</td><td>幼兒食材（${esc(x.food)}）</td><td style="text-align:right">${fmt(amt(x))}</td></tr>`),
+    foot: `<tr><td colspan="3" style="text-align:right;font-weight:700">合計</td><td style="text-align:right;font-weight:700">${fmt(f.reduce((a, x) => a + amt(x), 0))}</td></tr>`,
+  });
 }
 function receiptPage(k, no, y, m) {
   const f = (monthDoc(y, m).fees || {})[k.id] || {}, c = kidCalc(k, f, y, m);
@@ -2371,7 +2397,7 @@ document.addEventListener('click', e => {
     store.batch([...both.map(x => ({ c: 'vouchers', id: x.no, update: { deleted: false, deletedAt: null } })), ...both.flatMap(x => (x.ids || []).map(id => ({ c: 'invoices', id, update: { voucher: x.no } })))]).catch(fail()); toast(`已救回 ${both.map(x => x.no).join('、')}。`);
     return;
   }
-  if (t.dataset.printset) { const s = S().settlements.find(x => x.id === t.dataset.printset); return openPreview({ title: `代墊金結報清單（${s.m} 月第 ${s.n} 次）`, pages: [cashSheet(s.rows, `${s.m} 月第 ${s.n} 次結算（${s.date}）`, s.y, s.m)] }) }
+  if (t.dataset.printset) { const s = S().settlements.find(x => x.id === t.dataset.printset); return openPreview({ title: `代墊金結報清單（${s.m} 月第 ${s.n} 次）`, pages: cashSheet(s.rows, `${s.m} 月第 ${s.n} 次結算（${s.date}）`, s.y, s.m) }) }
   if (t.dataset.editnote) {          // 修改月費備註：只改文字，順序和編號不變
     const { y, m } = SEL_M.fee, key = t.dataset.editnote, d = monthDoc(y, m), n = monthNotes(d).find(x => x.key === key); if (!n) return;
     const k = S().kids.find(x => x.id === n.kid), printed = !!(d.rcptNos || {})[n.kid];
@@ -2471,8 +2497,8 @@ document.addEventListener('click', e => {
         <p class="hint" style="font-size:15px">按上面的項目可以直接去處理。確定這次先不處理，再按「仍要結算」。</p>`, doSettle, '仍要結算', 'btn');
       return ask('結算到今天', `<p class="hint">會把勾選的 ${po.length} 張主任代墊（發票、生日禮金、考核獎金）結成 ${CM} 月第 ${nextSettleN()} 次結報清單，合計 ${fmt(total)} 元。${rest ? `沒勾選的 ${rest} 張留在本期，下次再結算。` : '結算後清單會清空，重新累計。'}</p>`, doSettle, '結算');
     }
-    case 'printCash': return openPreview({ title: '代墊金結報清單（本期，還沒結算）', pages: [cashSheet(pettyPicked(), '本期（尚未結算）', CY, CM)] });
-    case 'printFood': { const { y, m } = SEL_M.food; return openPreview({ title: '食材費統計', pages: [foodSheet(y, m)] }) }
+    case 'printCash': return openPreview({ title: '代墊金結報清單（本期，還沒結算）', pages: cashSheet(pettyPicked(), '本期（尚未結算）', CY, CM) });
+    case 'printFood': { const { y, m } = SEL_M.food; return openPreview({ title: '食材費統計', pages: foodSheet(y, m) }) }
     case 'printRcptAll': {
       const { y, m } = SEL_M.fee, kids = monthKids(y, m); if (!kids.length) return toast('還沒有幼兒名單。');
       return printReceipts(y, m, kids);
