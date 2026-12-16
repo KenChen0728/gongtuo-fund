@@ -57,5 +57,13 @@ export function sampleData({ CY, CM }) {
   const settings = { short: '萬丹', code: '萬', full: '屏東縣萬丹鄉公設民營托嬰中心', tax: '00451325', assoc: '中華頭心手希望教育協會', director: '林雅婷', pi: '吳志明', reserved: 9, petty: 30000, supervisor: 5000, staff, wbPersonBudget: 2250000, wbPersonUsedBefore: 1600000, wbBizTotal: 530060, admBudget: 260000, budget: BUDGET, usedBefore: USED, receiptNext: 248, receiptSkip: [], vendors: {} };
   const inc = (id, m, source, label, amount) => ({ id, y: CY, m, ym: CY * 100 + m, source, label, amount, note: '' });
   const incomes = [inc('n0', 3, '縣府補助款', `${CY - 1}年第四期補助款`, 300000), inc('n1', 3, '縣府補助款', '第一期補助款', 1220000), inc('n2', 8, '縣府補助款', '第二期補助款', 920000), inc('n4', 11, '縣府補助款', '第三期補助款', 600000), inc('n5', 4, '優化比', '', 100000), inc('n6', 7, '優化比', '', 100000), inc('n3', 10, '提升托育品質', '', 100000)];
-  return { settings, invoices, vouchers, settlements, kids, months, incomes };
+  // 系統啟用前的月份（補登的每月合計），讓年度報表和成果報告有整年的數字可以看
+  const mu = Math.max(0, CM - 2), split = (tot, m) => Math.floor(tot / mu) + (m === mu ? tot - Math.floor(tot / mu) * mu : 0), usedSum = Object.values(USED).reduce((a, b) => a + b, 0);
+  const K = { '優化比': 'opt', '提升托育品質': 'q', '縣府補助款': 'sub' };
+  for (let m = 1; m <= mu; m++) months[key(CY, m)] = { id: key(CY, m), y: CY, m, manual: { at: Date.now(), rows: [
+    { k: 'fee', a: 240000 + (m * 3700) % 9000 }, { k: 'opHR', a: 3000 + (m * 500) % 2000 }, { k: 'opBiz', a: 9000 + (m * 1730) % 7000 }, { k: 'opMeal', a: 6000 + (m * 910) % 3000 }, { k: 'wbHR', a: split(1600000, m) }, { k: 'wbBiz', a: split(usedSum, m) },
+    ...(m === 3 || m === 9 ? [{ k: 'opIns', a: 15000 }] : []), ...(m === 4 ? [{ k: 'adm', a: 260000 }] : []), ...(m === 10 ? [{ k: 'qBiz', a: 100000 }] : []),
+    ...incomes.filter(x => x.m === m).map(x => ({ k: K[x.source], ...(x.label ? { l: x.label } : {}), a: x.amount }))] } };
+  if (mu) settings.manualUntil = { [CY]: mu };
+  return { settings, invoices, vouchers, settlements, kids, months, incomes: incomes.filter(x => x.m > mu) };
 }
