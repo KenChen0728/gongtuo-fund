@@ -107,6 +107,12 @@ export async function createFirebaseStore({ year, ym }) {
       const snap = await F.getDocs(F.query(col('invoices'), F.where('voucher', '==', no)));
       snap.docs.forEach(d => inv.extra.set(d.id, { id: d.id, ...d.data() })); mergeInvoices(); emit(); return snap.size;
     },
+    // 成果報告用收支表看以前年度：平常只載入今年（一月連去年），選了那一年才讀一次；隔年才入帳的補助款也要，所以收入多讀一年
+    async fetchYear(y) {
+      const get = async (c, a, b) => { const s = await F.getDocs(F.query(col(c), F.where('y', '>=', a), F.where('y', '<=', b))); if (s.metadata.fromCache) throw { code: 'offline' }; return s.docs.map(d => ({ id: d.id, ...d.data() })) };   // 離線時本機可能只有一部分，不能拿來算
+      const [vouchers, incomes, months] = await Promise.all([get('vouchers', y, y), get('incomes', y, y + 1), get('months', y, y)]);
+      return { vouchers, incomes, months: Object.fromEntries(months.map(x => [x.id, x])) };
+    },
     async login(serial) {
       const c = serialToCred(serial);
       if (!c) throw { code: 'format' };
@@ -179,6 +185,8 @@ export function createDemoStore(sample) {
     mode: 'demo',
     get state() { return state; },
     loadVoucherInvoices() { return Promise.resolve(0); },
+    fetchYear(y) { return Promise.resolve({ vouchers: state.vouchers.filter(x => x.y === y), incomes: state.incomes.filter(x => x.y === y || x.y === y + 1), months: Object.fromEntries(Object.entries(state.months).filter(([, x]) => x.y === y)) }); },
+    clear() { const l = state.loaded; state = emptyState(); state.loaded = l; },
     onData(cb) { listener = cb; },
     onStatus(cb) { onStatus = cb; },
     onAuth(cb) {

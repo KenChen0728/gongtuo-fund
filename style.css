@@ -434,3 +434,19 @@ input[type=date]{font:16px var(--font);padding:8px;border:1px solid var(--line);
 .mguard{display:flex;flex-direction:column;gap:8px}
 .mguard .mgopts{display:flex;flex-wrap:wrap;gap:8px}
 .mguard .mgplan{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:6px;background:var(--surface);color:var(--ink);font-size:15px}
+/* 成果報告用收支表：畫面照紙本（白底黑字、標楷體），深色模式也一樣 */
+.rscard{background:#fff;color:#000;gap:6px;max-width:680px}
+.rstitle{font-family:var(--kai);font-size:18px;font-weight:700;text-align:center;line-height:1.4}
+.rstable{border-collapse:collapse;width:100%;font-family:var(--kai);font-size:16px;color:#000}
+.rstable th,.rstable td{border:1px solid #000;padding:6px 8px;text-align:left;vertical-align:middle;color:#000;font-weight:400;font-size:inherit;background:none}
+.rstable tbody th{width:3.6em;text-align:center}
+.rstable thead th,.rstable tr.sum>td{background:#F2F2F2;font-weight:700}
+.rstable tbody tr:last-child>td{border-bottom:1px solid #000}
+.rstable td span{display:inline-block}
+.rstable thead th{text-align:center;white-space:nowrap}
+@media (max-width:420px){.rstable th,.rstable td{padding:6px 5px}.rstable{font-size:15px}.rstable tbody th{width:2.8em}}
+.rstable .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rsnote{margin:0;font-family:var(--kai);font-size:14px;line-height:1.5;color:#000}
+.rswarn{padding:10px 14px;border-radius:8px;background:var(--warn-soft);border:2px solid var(--warn);color:var(--ink);max-width:680px}
+.rswarn ul{margin:4px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+#rsSec button,#rsSec input,#rsSec select{scroll-margin-bottom:calc(var(--nav-h) + 12px)}
