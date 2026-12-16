@@ -96,6 +96,25 @@ export function writeXlsx(sheetOrList) {
   ]);
 }
 
+/* ===== Word（.docx）：標題＋三欄表格＋表格下方小字（成果報告用收支表） ===== */
+// o: { title, head:[3], widths:[3]（twips）, rows:[{group, first, label, value, sum}], notes:[] }
+export function writeDocx(o) {
+  const run = (t, sz, b) => `<w:r><w:rPr><w:rFonts w:ascii="標楷體" w:hAnsi="標楷體" w:eastAsia="標楷體" w:cs="標楷體" w:hint="eastAsia"/>${b ? '<w:b/>' : ''}<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr><w:t xml:space="preserve">${xe(t)}</w:t></w:r>`;
+  const par = (t, sz, al, b, sp = '') => `<w:p><w:pPr><w:spacing w:before="0" w:after="0" ${sp}/><w:jc w:val="${al}"/></w:pPr>${t == null ? '' : run(t, sz, b)}</w:p>`;
+  const cell = (i, t, al, { b, fill, merge } = {}) => `<w:tc><w:tcPr><w:tcW w:w="${o.widths[i]}" w:type="dxa"/>${merge ? `<w:vMerge${merge === 1 ? ' w:val="restart"' : ''}/>` : ''}${fill ? '<w:shd w:val="clear" w:color="auto" w:fill="F2F2F2"/>' : ''}<w:vAlign w:val="center"/></w:tcPr>${par(t, 24, al, b)}</w:tc>`;
+  const tr = c => `<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="440" w:hRule="atLeast"/></w:trPr>${c}</w:tr>`, bd = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(k => `<w:${k} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join('');
+  const body = par(o.title, 32, 'center', true).replace('w:after="0"', 'w:after="120"')
+    + `<w:tbl><w:tblPr><w:tblW w:w="${o.widths.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:jc w:val="center"/><w:tblBorders>${bd}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="120" w:type="dxa"/><w:right w:w="120" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${o.widths.map(w => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`
+    + tr(o.head.map((h, i) => cell(i, h, 'center', { b: 1, fill: 1 })).join(''))
+    + o.rows.map(r => tr(cell(0, r.first ? r.group : null, 'center', { merge: r.first ? 1 : 2 }) + cell(1, r.label, 'left', { b: r.sum, fill: r.sum }) + cell(2, r.value, 'right', { b: r.sum, fill: r.sum }))).join('') + '</w:tbl>'
+    + o.notes.map((n, i) => par(n, 20, 'left', false).replace('w:before="0"', `w:before="${i ? 0 : 80}"`)).join('');
+  return new Blob([zip([
+    { name: '[Content_Types].xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>' },
+    { name: '_rels/.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>' },
+    { name: 'word/document.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1417" w:bottom="1134" w:left="1417" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>` },
+  ])], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+}
+
 /* ===== 讀 ===== */
 export async function readXlsx(buf, prefer) {
   const z = await unzip(buf), P = new DOMParser();
