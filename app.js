@@ -2,7 +2,7 @@ import { createFirebaseStore, createDemoStore } from './data.js';
 import { colName } from './xlsx.js';
 import { sampleData } from './sample.js';
 
-const VERSION = '2026.12.16.1';
+const VERSION = '2026.12.16.2';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
@@ -22,7 +22,7 @@ const daysIn = (y, m) => new Date(y + 1911, m, 0).getDate();
 
 /* ===== 固定資料 ===== */
 const NURSERIES = {
-  wandan: { short: '萬丹', code: '萬', full: '屏東縣萬丹鄉公設民營托嬰中心', tax: '00451325', assoc: '中華頭心手希望教育協會' },
+  wandan: { rsPers: ['1-6', '7-9'], short: '萬丹', code: '萬', full: '屏東縣萬丹鄉公設民營托嬰中心', tax: '00451325', assoc: '中華頭心手希望教育協會' },
   yuying: { short: '育英', code: '育', full: '屏東縣內埔鄉育英公設民營托嬰中心', tax: '00451697', assoc: '中華頭心手希望教育協會' },
   gongzheng: { short: '公正', code: '公', full: '屏東縣屏東市公正公設民營托嬰中心', tax: '94574090', assoc: '中華頭心手希望教育協會', reserved: 11 },
   shoutian: { short: '壽天', code: '壽', full: '高雄市岡山區壽天公共托嬰中心', tax: '61189590', assoc: '中華頭心手希望教育協會' },
@@ -273,8 +273,8 @@ function annual(y) {
   const sub = subs.map(l => ({ k: 'sub', l, t: l, v: months.map(x => x.d ? (x.d.sub[l] ?? null) : null) }));
   const other = vals('other'); if (sum(other)) sub.push({ k: 'other', t: '其他收入', v: other });
   const groups = AN_GROUPS.map(g => ({ ...g, rows: g.rows.map(([k, t]) => ({ k, t, v: vals(k) })) }));
-  const wb = [{ k: 'wbHR', t: '人事', b: +N.wbPersonBudget || 0, v: vals('wbHR') }, { k: 'wbBiz', t: '業務', b: +N.wbBizTotal || 0, v: vals('wbBiz') }];
-  const adm = { k: 'adm', t: `${y}年度\n行管費`, b: +N.admBudget || 0, v: vals('adm') };
+  const YB = yearBud(y), wb = [{ k: 'wbHR', t: '人事', b: YB.p, v: vals('wbHR') }, { k: 'wbBiz', t: '業務', b: YB.b, v: vals('wbBiz') }];
+  const adm = { k: 'adm', t: `${y}年度\n行管費`, b: YB.a, v: vals('adm') };
   const incRows = [...inc, ...sub], expRows = [...groups.flatMap(g => g.rows), ...wb, adm];
   const loss = months.map((x, i) => x.d ? sum(incRows.map(r => r.v[i])) - sum(expRows.map(r => r.v[i])) : null);
   for (const r of [...incRows, ...expRows]) r.total = sum(r.v);
@@ -282,7 +282,7 @@ function annual(y) {
   const incTotal = sum(incRows.map(r => r.total)), opTotal = sum(groups.flatMap(g => g.rows).map(r => r.total));
   const expBudget = opTotal + sum([...wb, adm].map(r => r.b));     // 範本「支出(含補助)」：委辦和行管費用預算全額計
   const cusNames = []; months.forEach(x => x.d && [...Object.keys(x.d.cus || {}), ...Object.keys(x.d.cusIn || {})].forEach(l => { if (!cusNames.includes(l)) cusNames.push(l) }));
-  const CB = y === CY ? N.cusBudget || {} : {}; Object.keys(CB).forEach(l => { if (+CB[l] && !cusNames.includes(l)) cusNames.push(l) });
+  const CB = YB.cb; Object.keys(CB).forEach(l => { if (+CB[l] && !cusNames.includes(l)) cusNames.push(l) });
   // 其他經費來源：收到（Excel 收入區）、已用；沒有設預算時，用收到的金額當預算算剩餘
   const cus = cusNames.map(l => { const v = months.map(x => x.d ? (x.d.cus || {})[l] ?? null : null), inc = months.map(x => x.d ? (x.d.cusIn || {})[l] ?? null : null), total = sum(v), incTotal = sum(inc), b = +CB[l] || incTotal; return { t: l, v, total, inc, incTotal, b, left: b - total } });
   return { y, months, cus, inc, sub, groups, wb, adm, incRows, expRows, loss, lossTotal: sum(loss), incTotal, expTotal: sum(expRows.map(r => r.total)), expBudget, opTotal };
@@ -793,6 +793,10 @@ function budgetEditor() {
    和年度經費報表不同：縣府補助款、委辦費、行管費都用契約金額，不看實際入帳和實際支出；年盈餘＝收入總計－各項支出 */
 const RS_Y0 = 115;                        // 系統從 115 年開始用
 let RS_Y = CY, RS_OLD = null, RS_N = null;             // 正在看哪一年；以前年度的資料另外讀（平常只載入今年，一月連去年）
+let RS_F = 1, RS_T = 12, RS_FULL = false; // 從幾月到幾月；1–12 月可以加列補助款和盈餘
+const rsPers = () => [...new Set([...(N.rsPers || []), '1-12'])].sort((a, b) => +a.split('-')[1] - +b.split('-')[1] || parseInt(b) - parseInt(a));   // 各間自己存的繳交期間
+const perT = (f = RS_F, t = RS_T) => f === t ? `${f}月` : `${f}-${t}月`;
+const rsAll = () => RS_F === 1 && RS_T === 12, rsFull = () => RS_FULL && rsAll();
 const rsYears = () => Array.from({ length: CY - RS_Y0 + 1 }, (_, i) => CY - i);
 const rsLoaded = y => y === CY || (CM === 1 && y === CY - 1) || (!!RS_OLD && RS_OLD.nid === NID && RS_OLD.y === y);
 function rsWith(y, fn) {                  // 看以前年度時，暫時把那一年的資料加進來算
@@ -806,14 +810,13 @@ async function rsPick(y) {
   try { const data = await store.fetchYear(y); if (nid !== NID || RS_Y !== y) return; RS_OLD = { nid, y, data }; render() }
   catch (e) { console.error(e); if (nid === NID && RS_Y === y) { RS_Y = CY; render() } toast(`${y} 年的資料沒有讀到，請確認網路後再選一次。`) }
 }
-// 契約金額每年不同，設定只放今年的；儲存預算時另外照年度記一份（contractY），隔年改成新的金額後，前一年的表才不會跟著變
+// 契約金額、細項預算每年不同，設定只放最新一年的。新的一年第一次儲存預算時，把前一年的整份留在 contractY，前一年的報表才不會跟著變
+const budYear = () => Math.max(RS_Y0, ...Object.keys(N.contractY || {}).map(Number));          // 設定裡現在的預算是哪一年的
 const budNow = () => ({ p: +N.wbPersonBudget || 0, b: +N.wbBizTotal || 0, a: +N.admBudget || 0 });
-const contractKeep = (y, v) => { const o = { ...(N.contractY || {}) }; if (y !== RS_Y0 && !o[RS_Y0]) o[RS_Y0] = budNow(); o[y] = v; return o };   // 還沒有分年記以前的金額是 115 年的
-function contractOf(y) {
-  const c = (N.contractY || {})[y];
-  if (y === CY) return { ...budNow(), stale: CY > RS_Y0 && !c };
-  return c || (y === RS_Y0 ? budNow() : { p: 0, b: 0, a: 0 });
-}
+const budSnap = () => ({ ...budNow(), items: { ...(N.budget || {}) }, ub: { ...(N.usedBefore || {}) }, pb: +N.wbPersonUsedBefore || 0, cb: { ...(N.cusBudget || {}) } });
+function contractKeep(y, v) { const o = { ...(N.contractY || {}) }, by = budYear(); if (y > by) o[by] = budSnap(); o[y] = y >= by ? v : { ...(o[y] || {}), ...v }; return o }
+function contractOf(y) { const by = budYear(); return y >= by ? { ...budNow(), stale: y > by } : (N.contractY || {})[y] || { p: 0, b: 0, a: 0 } }
+const yearBud = y => { const c = y >= budYear() ? budSnap() : (N.contractY || {})[y] || {}; return { p: +c.p || 0, b: +c.b || 0, a: +c.a || 0, items: c.items || {}, ub: c.ub || {}, pb: +c.pb || 0, cb: c.cb || {} } };
 const isKH = () => N.full.startsWith('高雄市');
 const monthList = a => { const out = []; for (const m of a) { const l = out[out.length - 1]; if (l && l[1] === m - 1) l[1] = m; else out.push([m, m]) } return out.map(([x, y]) => x === y ? x : `${x}–${y}`).join('、') + ' 月' };
 // 家長繳的兒童團體保險費：已經算在月費收入裡（月費頁的應收、Excel 的總計都有加）。月費頁有逐位的保險費；Excel 補登的月份只有月費總數，要另外填
@@ -851,7 +854,7 @@ function resultData(y) {
   // 另一條路核對：年度經費報表的年盈餘，扣掉實際入帳的補助款、加回委辦和行管費的實際支出，應該等於這裡的盈餘
   const other = A.sub.filter(r => r.k === 'other').reduce((a, r) => a + r.total, 0), subIn = A.sub.reduce((a, r) => a + r.total, 0);
   const left2 = A.lossTotal - subIn + A.wb[0].total + A.wb[1].total + A.adm.total;
-  const warn = [], diff = (t, a, b) => warn.push({ t: `${t}：收 ${fmt(a)} 元，付 ${fmt(b)} 元，差 ${fmt(Math.abs(a - b))} 元（${a > b ? '收的比付的多' : '付的比收的多'}）` });
+  const warn = [], diff = (t, a, b) => warn.push({ pass: 1, t: `${t}：收 ${fmt(a)} 元，付 ${fmt(b)} 元，差 ${fmt(Math.abs(a - b))} 元（${a > b ? '收的比付的多' : '付的比收的多'}）` });
   if (!c.p || !c.b || !c.a) warn.push({ t: `${y} 年的契約金額還沒填完：${[['委辦人事費', c.p], ['委辦業務費', c.b], ['行管費', c.a]].filter(x => !x[1]).map(x => x[0]).join('、')}`, bud: y === CY });
   else if (c.stale) warn.push({ t: `契約金額還是前一年的，請先把「設定預算」改成 ${y} 年的金額`, bud: true });
   if (Math.round(inc) !== Math.round(expTotal)) warn.push({ t: `收入總計 ${fmt(inc)} 元和支出總計 ${fmt(expTotal)} 元不相等，差 ${fmt(Math.abs(inc - expTotal))} 元，請先不要使用這張表，截圖給管理者` });
@@ -868,6 +871,38 @@ function resultData(y) {
   };
 }
 const rsRows = D => [...D.inc.map(([t, a], i) => ({ s: '收入', n: i ? 0 : D.inc.length + 1, t, a })), { s: '收入', t: '收入總計', a: D.incTotal, sum: 1 }, ...D.exp.map(([t, a], i) => ({ s: '支出', n: i ? 0 : D.exp.length + 1, t, a })), { s: '支出', t: '支出總計', a: D.expTotal, sum: 1 }];
+// 成果報告的期間表（Hedy 12/16 給的報告格式）：收入、經費支出兩張表，不列補助款、總計、盈餘；委辦費寫這段期間實際支出
+function periodData(y, f, t) {
+  const A = annual(y), R = {}, sum = r => r.v.slice(f - 1, t).reduce((a, v) => a + (v || 0), 0);
+  for (const r of [...A.inc, ...A.groups.flatMap(g => g.rows), ...A.wb, A.adm]) R[r.k] = sum(r);
+  const qOut = R.qHR + R.qBiz, other = A.sub.filter(r => r.k === 'other').reduce((a, r) => a + sum(r), 0), T = `${y}年度${perT(f, t)}`;
+  const inc = [['月費收入', R.fee], ['優化比收入', R.opt], ...(R.q ? [['提升托育品質獎勵計畫', R.q]] : [])];
+  const exp = [['委辦費 人事費用', R.wbHR], ['營運收入支應 人事費用', R.opHR + R.opBonus], ['委辦費 業務費用', R.wbBiz], ['營運收入支應 業務費用', R.opBiz + R.opIns + qOut], ['餐點費用支出', R.opMeal]];          // 行政管理費是代收代辦，付款時間不一定，不列（12/16 決定）
+  // 沒有任何支出的月份：多半是系統啟用前、還沒補登
+  const none = []; for (let m = f; m <= t; m++) if (monthMode(y, m) !== 'future' && !A.expRows.some(r => r.v[m - 1])) none.push(m);
+  const out = [...(other ? [`其他收入 ${fmt(other)} 元`] : []), ...A.cus.filter(r => sum(r) || r.inc.slice(f - 1, t).some(Boolean)).map(r => r.t)], warn = [];
+  if (none.length) warn.push({ t: `${monthList(none)}沒有支出資料。如果是系統啟用前的月份，請先按上方的「從 Excel 補登」` });
+  if (out.length) warn.push({ t: `這兩張表沒有列入：${out.join('、')}` });
+  const total = A.expRows.reduce((a, r) => a + sum(r), 0), add = exp.reduce((a, x) => a + x[1], 0) + R.adm;
+  if (Math.round(total) !== Math.round(add)) warn.push({ t: `支出合計和年度經費報表差 ${fmt(Math.abs(total - add))} 元，請先不要使用，截圖給管理者` });
+  return { y, f, t, R, total, qOut, warn, parts: [{ title: `${T}收入`, rows: inc }, { title: `${T}經費支出`, head: ['經費來源', '經費金額'], rows: exp }] };
+}
+const won = n => `${n < 0 ? '-' : ''}$${fmt(Math.abs(n))} 元`;
+function perClipHTML(D) {
+  const f = "font-family:'標楷體','DFKai-SB',serif;color:#000000", td = (x, al, w) => `<td width="${w}" style="width:${w * .75}pt;border:1px solid #000000;padding:4pt 10pt;vertical-align:middle;"><p align="${al}" style="margin-top:0cm;margin-bottom:0.01pt;line-height:normal;text-align:${al};font-size:14pt;${f}">${x}</p></td>`;
+  return D.parts.map((p, i) => `<p style="margin:${i ? 18 : 0}pt 0 8pt;font-size:16pt;${f}">${esc(p.title)}</p><table border="1" cellspacing="0" cellpadding="0" width="605" style="width:454pt;border-collapse:collapse;border:1px solid #000000"><tbody>${p.head ? `<tr>${td(p.head[0], 'center', 320)}${td(p.head[1], 'center', 285)}</tr>` : ''}${p.rows.map(([t, a]) => `<tr>${td(esc(t), 'center', 320)}${td(won(a), 'right', 285)}</tr>`).join('')}</tbody></table>`).join('');
+}
+const perText = D => D.parts.map(p => [p.title, ...(p.head ? [p.head.join('\t')] : []), ...p.rows.map(([t, a]) => `${t}\t${won(a)}`)].join('\r\n')).join('\r\n\r\n');
+/* 那段期間的經費明細 Excel。期間裡有從 Excel 補登的月份時，系統只有每月合計、沒有逐張明細，請使用者附原本的 Excel */
+const perManual = (y, f, t) => { const a = []; for (let m = f; m <= Math.min(t, manualUntil(y)); m++) a.push(m); return a };
+async function rsXlsx() {
+  if (!rsLoaded(RS_Y)) return toast('資料還在讀取，請稍等一下。');
+  try {
+    const { writeXlsx } = await import('./xlsx.js'), y = RS_Y, f = RS_F, t = RS_T;
+    const sheets = rsWith(y, () => rsAll() ? [annualSheet(annual(y)), hrSheet(y), bizSheet(y)] : [hrSheet(y, f, t), bizSheet(y, f, t)]);
+    if (download(`${N.short}經費明細-${y}年${rsAll() ? '' : perT()}.xlsx`, writeXlsx(sheets), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')) toast('已下載經費明細 Excel。');
+  } catch (e) { console.error(e); toast('下載沒有成功，請再試一次。') }
+}
 // 貼到 Word 用：格式全部寫在每一格裡，Word 才留得住
 function rsClipHTML(D) {
   const f = "font-family:'標楷體','DFKai-SB',serif;color:#000000", td = (w, al, x, o = '') => `<td width="${w}"${o} style="width:${w * .75}pt;border:1px solid #000000;padding:3pt 6pt;vertical-align:middle;${x}"><p align="${al}" style="margin-top:0cm;margin-bottom:0.01pt;line-height:normal;text-align:${al};font-size:12pt;${f}">`;
@@ -877,7 +912,7 @@ function rsClipHTML(D) {
 const rsText = D => [D.title, '類別\t項目\t金額（元）', ...rsRows(D).map(r => `${r.s}\t${r.t}\t${fmt(r.a)}`), ...D.notes].join('\r\n');
 async function rsCopy() {
   if (!rsLoaded(RS_Y)) return toast('資料還在讀取，請稍等一下。');
-  const D = rsWith(RS_Y, () => resultData(RS_Y)), html = rsClipHTML(D), text = rsText(D); let ok = false;
+  const full = rsFull(), D = rsWith(RS_Y, () => full ? resultData(RS_Y) : periodData(RS_Y, RS_F, RS_T)), html = full ? rsClipHTML(D) : perClipHTML(D), text = full ? rsText(D) : perText(D); let ok = false;
   try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]); ok = true } catch (e) { }
   if (!ok) {          // 不支援新寫法的瀏覽器：用複製事件把格式放進去
     const h = e => { e.preventDefault(); e.clipboardData.setData('text/html', html); e.clipboardData.setData('text/plain', text); ok = true };
@@ -888,36 +923,62 @@ async function rsCopy() {
 async function rsDocx() {
   if (!rsLoaded(RS_Y)) return toast('資料還在讀取，請稍等一下。');
   try {
-    const D = rsWith(RS_Y, () => resultData(RS_Y)), { writeDocx } = await import('./xlsx.js');
+    const { writeDocx } = await import('./xlsx.js');
+    if (!rsFull()) {
+      const P = rsWith(RS_Y, () => periodData(RS_Y, RS_F, RS_T));
+      if (download(`${N.short}${P.y}年${perT()}成果報告收支表.docx`, writeDocx({ parts: P.parts.map(x => ({ ...x, rows: x.rows.map(([t, a]) => [t, won(a)]) })) }), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')) toast('已下載 Word 檔。');
+      return;
+    }
+    const D = rsWith(RS_Y, () => resultData(RS_Y));
     if (download(`${N.short}${D.y}年度成果報告收支表.docx`, writeDocx({ title: D.title, head: ['類別', '項目', '金額（元）'], widths: [1300, 5200, 2572], rows: rsRows(D).map(r => ({ group: r.s, first: !!r.n, label: r.t, value: fmt(r.a), sum: !!r.sum })), notes: D.notes }), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')) toast('已下載 Word 檔。');
   } catch (e) { console.error(e); toast('下載沒有成功，請再試一次。') }
 }
 function resultSection() {
-  if (RS_N !== NID) { RS_N = NID; RS_Y = CY }          // 管理者換一間公托時，回到今年
-  const ys = rsYears(), y = RS_Y, pick = ys.length > 1 ? `<label class="check" style="font-weight:400">年度<select id="rsYear" style="width:auto;min-height:44px">${ys.map(v => `<option value="${v}" ${v === y ? 'selected' : ''}>民國 ${v} 年</option>`).join('')}</select></label>` : '';
-  const head = `<h2>成果報告用收支表<small>民國 ${y} 年，補助款和委辦費用契約金額</small></h2>${pick}`;
+  if (RS_N !== NID) { RS_N = NID; RS_Y = CY; RS_F = 1; RS_T = 12; RS_FULL = false }          // 管理者換一間公托時，回到今年
+  const ys = rsYears(), y = RS_Y, cur = `${RS_F}-${RS_T}`, pers = rsPers(), opt = (v, n) => `<option value="${v}" ${v === n ? 'selected' : ''}>${v} 月</option>`, ms = Array.from({ length: 12 }, (_, i) => i + 1);
+  const head = `<h2>成果報告與核銷報表<small>選月份，收支表、支出摘要、經費明細一次產出</small></h2>
+   <div class="card rspick">
+    <div class="seg" role="group" aria-label="繳交期間">${pers.map(p => `<button type="button" class="btn" data-rsper="${p}" aria-pressed="${p === cur}">${p === cur ? '✓ ' : ''}${p.replace('-', '–')} 月</button>`).join('')}</div>
+    <div class="rsrange">${ys.length > 1 ? `<label>年度<select id="rsYear">${ys.map(v => `<option value="${v}" ${v === y ? 'selected' : ''}>民國 ${v} 年</option>`).join('')}</select></label>` : ''}<label>從<select id="rsF">${ms.map(m => opt(m, RS_F)).join('')}</select></label><label>到<select id="rsT">${ms.map(m => opt(m, RS_T)).join('')}</select></label>
+    ${!pers.includes(cur) ? `<button type="button" class="btn" id="rsKeep">把 ${cur.replace('-', '–')} 月存成常用</button>` : cur !== '1-12' ? '<button type="button" class="btn" id="rsDrop">從常用移除</button>' : ''}</div>
+   </div>`;
   if (!rsLoaded(y)) return `${head}<div class="card"><p class="hint">正在讀取 ${y} 年的資料…</p></div>`;
-  const D = rsWith(y, () => resultData(y)), I = D.ins;
-  const okLine = [...(I.ready && (I.total || D.insOut) && Math.round(I.total) === Math.round(D.insOut) ? [`兒童團體保險收付都是 ${fmt(D.insOut)} 元`] : []), ...((D.q || D.qOut) && Math.round(D.q) === Math.round(D.qOut) ? [`提升托育品質收付都是 ${fmt(D.qOut)} 元`] : [])];
-  return `${head}
-   ${D.warn.length ? `<div class="rswarn" role="status"><b>使用前請先確認</b><ul>${D.warn.map(w => `<li>${esc(w.t)}${w.bud ? ' <button type="button" class="btn" data-gobud="1">設定預算</button>' : ''}</li>`).join('')}</ul></div>` : ''}
-   <div class="card rscard">
-    <div class="rstitle">${esc(D.title)}</div>
-    <table class="rstable"><thead><tr><th>類別</th><th>項目</th><th>金額（元）</th></tr></thead><tbody>${rsRows(D).map(r => `<tr${r.sum ? ' class="sum"' : ''}>${r.n ? `<th rowspan="${r.n}" scope="rowgroup">${r.s}</th>` : ''}<td>${r.t.split(' ').map(x => `<span>${esc(x)}</span>`).join(' ')}</td><td class="num">${fmt(r.a)}</td></tr>`).join('')}</tbody></table>
-    ${D.notes.map(n => `<p class="rsnote">${esc(n)}</p>`).join('')}
-   </div>
-   <div class="actions start"><button type="button" class="btn primary" id="rsCopy">複製表格（貼到 Word）</button><button type="button" class="btn" id="rsDocx">下載 Word 檔</button></div>
-   ${okLine.length ? `<p class="hint" style="font-size:15px">已核對：${okLine.join('；')}。</p>` : ''}
-   ${y === CY ? `<p class="hint" style="font-size:15px">月費和支出目前算到 ${CM} 月，${CM < 12 ? '年底前' : '12 月的帳全部做完前'}金額還會變動。</p>` : ''}
-   ${I.miss.length ? `<div class="card" style="gap:8px"><div class="title">${I.ready ? '補登月份的兒童團體保險費' : '請填補登月份的兒童團體保險費'}</div>
-    <p class="hint" style="font-size:15px">${monthList(I.miss)}的月費是從 Excel 補登的，只有總數。請看原本「收費」工作表的「保險費」欄，填這幾個月家長繳的合計，系統才能比對收付。這個金額已經算在月費收入裡，不會重複加。${I.rec && !I.ready ? `補登的月份有變動，請重新確認（原本填 ${fmt(I.rec.a)} 元）。` : ''}</p>
-    <div class="actions start" style="align-items:end"><label>家長繳的合計（元）<input type="number" inputmode="numeric" id="rsIns" min="0" value="${I.rec ? +I.rec.a || 0 : ''}"></label><button type="button" class="btn" id="saveRsIns">儲存</button></div></div>` : ''}`;
+  return head + rsWith(y, () => rsBody(y));
 }
+function rsBody(y) {
+  const all = rsAll(), full = rsFull(), P = periodData(y, RS_F, RS_T), D = all ? resultData(y) : null, I = D && D.ins, small = 'style="font-size:15px"';
+  // 1–12 月才比對代收代辦（期間內收和付常不同月）
+  const warn = full ? D.warn : [...P.warn, ...(D ? D.warn.filter(w => w.pass) : [])], ins = P.R.opIns, man = perManual(y, RS_F, RS_T), late = y === CY && RS_T >= CM;
+  const okLine = !D ? [] : [...(I.ready && (I.total || D.insOut) && Math.round(I.total) === Math.round(D.insOut) ? [`兒童團體保險收付都是 ${fmt(D.insOut)} 元`] : []), ...((D.q || D.qOut) && Math.round(D.q) === Math.round(D.qOut) ? [`提升托育品質收付都是 ${fmt(D.qOut)} 元`] : [])];
+  const sheet = full ? `<div class="rstitle">${esc(D.title)}</div>
+    <table class="rstable"><thead><tr><th>類別</th><th>項目</th><th>金額（元）</th></tr></thead><tbody>${rsRows(D).map(r => `<tr${r.sum ? ' class="sum"' : ''}>${r.n ? `<th rowspan="${r.n}" scope="rowgroup">${r.s}</th>` : ''}<td>${r.t.split(' ').map(x => `<span>${esc(x)}</span>`).join(' ')}</td><td class="num">${fmt(r.a)}</td></tr>`).join('')}</tbody></table>
+    ${D.notes.map(n => `<p class="rsnote">${esc(n)}</p>`).join('')}`
+    : P.parts.map(p => `<div class="rstitle left">${esc(p.title)}</div><table class="rstable pair">${p.head ? `<thead><tr>${p.head.map(h => `<th>${h}</th>`).join('')}</tr></thead>` : ''}<tbody>${p.rows.map(([t, a]) => `<tr><td>${t.split(' ').map(x => `<span>${esc(x)}</span>`).join(' ')}</td><td class="num">${won(a)}</td></tr>`).join('')}</tbody></table>`).join('');
+  return `
+   ${warn.length ? `<div class="rswarn" role="status"><b>使用前請先確認</b><ul>${warn.map(w => `<li>${esc(w.t)}${w.bud ? ' <button type="button" class="btn" data-gobud="1">設定預算</button>' : ''}</li>`).join('')}</ul></div>` : ''}
+   <h3 class="rsh">1. 收支表<small>貼到成果報告</small></h3>
+   ${all ? `<label class="check" style="font-weight:400"><input type="checkbox" id="rsFull" ${full ? 'checked' : ''}> 加列補助款、總計和盈餘（補助款用契約金額，縣府要看盈餘時再勾）</label>` : ''}
+   <div class="card rscard">${sheet}</div>
+   <div class="actions start"><button type="button" class="btn primary" id="rsCopy">複製表格（貼到 Word）</button><button type="button" class="btn" id="rsDocx">下載 Word 檔</button></div>
+   ${!full && (ins || P.qOut) ? `<p class="hint" ${small}>營運收入支應 業務費用包含${[...(ins ? [`兒童團體保險 ${fmt(ins)} 元`] : []), ...(P.qOut ? [`提升托育品質 ${fmt(P.qOut)} 元`] : [])].join('、')}。</p>` : ''}
+   ${!full && P.R.adm ? `<p class="hint" ${small}>行政管理費 ${fmt(P.R.adm)} 元是代收代辦，沒有列在這張表。</p>` : ''}
+   ${okLine.length ? `<p class="hint" ${small}>已核對：${okLine.join('；')}。</p>` : ''}
+   ${late ? `<p class="hint" ${small}>目前算到 ${CM} 月，${CM} 月的帳全部做完前金額還會變動。</p>` : ''}
+   ${I && I.miss.length ? `<div class="card" style="gap:8px"><div class="title">${I.ready ? '補登月份的兒童團體保險費' : '請填補登月份的兒童團體保險費'}</div>
+    <p class="hint" ${small}>${monthList(I.miss)}的月費是從 Excel 補登的，只有總數。請看原本「收費」工作表的「保險費」欄，填這幾個月家長繳的合計，系統才能比對收付。這個金額已經算在月費收入裡，不會重複加。${I.rec && !I.ready ? `補登的月份有變動，請重新確認（原本填 ${fmt(I.rec.a)} 元）。` : ''}</p>
+    <div class="actions start" style="align-items:end"><label>家長繳的合計（元）<input type="number" inputmode="numeric" id="rsIns" min="0" value="${I.rec ? +I.rec.a || 0 : ''}"></label><button type="button" class="btn" id="saveRsIns">儲存</button></div></div>` : ''}
+   <h3 class="rsh">2. 經費支出摘要<small>原本的核銷報表</small></h3>
+   <div class="card rscard"><table class="rstable pair"><tbody>${govRows(y, RS_F, RS_T).map(([a, b]) => `<tr><td>${esc(a)}</td><td class="num long">${b}</td></tr>`).join('')}</tbody></table></div>
+   <div class="actions start"><button type="button" class="btn" id="govReport">列印支出摘要</button></div>
+   <h3 class="rsh">3. 經費明細<small>附件</small></h3>
+   ${!all && man.length ? `<p class="hint" ${small}>${monthList(man)}是從 Excel 補登的，系統只有每月合計。這段期間的經費明細請附原本的 Excel。</p>` : `${man.length ? `<p class="hint" ${small}>${monthList(man)}是從 Excel 補登的，明細裡只有每月合計一列。</p>` : ''}<div class="actions start"><button type="button" class="btn" id="rsXlsx">下載 ${curT()} 經費明細（Excel）</button></div>`}`;
+}
+const curT = () => perT().replace('-', '–').replace('月', ' 月');
 function report() {
   const A = annual(CY), mu = manualUntil(CY);
   const wbB = +N.wbBizTotal || 0, wbU = wbBizUsed();
   const inc = S().incomes.filter(x => x.y === CY).sort((a, b) => a.m - b.m);
-  $('#headExtra').innerHTML = `<div class="actions"><button type="button" class="btn" id="toResult">成果報告用收支表</button><button type="button" class="btn" id="govReport">產出核銷報表</button></div>`;
+  $('#headExtra').innerHTML = `<div class="actions"><button type="button" class="btn" id="toResult">成果報告與核銷報表</button></div>`;
   $('#view').innerHTML = `
   <div class="tally"><span>年收入<b>${fmt(A.incTotal)}</b></span><span>年支出<b>${fmt(A.expTotal)}</b></span><span class="${A.lossTotal < 0 ? 'bad' : ''}">年盈餘<b>${fmt(A.lossTotal)}</b></span></div>
   <section><h2>年度經費報表<small>民國 ${CY} 年，依憑證月份歸月</small></h2>
@@ -1116,7 +1177,7 @@ const HELP = [
   { id: 'cash', t: '零用金結算', shot: 'cash', steps: ['每月兩次，到「更多 → 零用金結算」。', '清單列主任代墊的發票，還有生日禮金、考核獎金（主任代墊），照憑證編號排列，會計可以拿著憑證依序對帳。', '預設全部勾選；這次只要結算其中幾張，把其他的勾勾拿掉，沒勾的會留到下一次。', '按「結算到今天」。還有發票沒做憑證、憑證沒印的，會先提醒你。', '結算過的清單在下方「已結算」，可以再列印；結算後才發現問題，按「退回」，發票回到本期改好再重新結算。'] },
   { id: 'staff', t: '人事費', shot: 'staff', steps: ['薪資清冊做好後，到「更多 → 人事費」。', '每位員工填這個月的「薪資總額」，經費來源預設委辦費-人事費。', '委辦人事費不夠時，按那位員工的「拆單」：下面會多兩行，① 填委辦費-人事費付多少，② 營運收入支應-人事費自動算（總額減委辦）。按「儲存本月人事費」時，營運那份會另外建一張「薪資(2)」憑證。', '按「儲存本月人事費」。員工的生日月份在「設定 → 員工名單」填好，生日那個月儲存人事費時會自動建立生日禮金（預設 500 元），首頁也會提醒。', '生日禮金、考核獎金和外聘督導費的憑證要附領款收據：建立後人事費頁最上面會列出「還沒填寫列印」的，按綠色的「列印＋領據」先填領款收據（日期、姓名、服務單位等；地址和身分證字號可以留空給領款人手寫，填了也不會存起來），印成上面粘存單、下面領款收據。', '考核獎金：打開「考核獎金（一次填所有員工）」，選期別，每位員工選等第（優等 5,000、甲等 3,000 會自動帶入，可改），按「建立考核獎金憑證」。', '12 月會多一區「年度年終獎金」，每位員工直接填金額，按「建立年終獎金憑證」一次做好。代班薪資和其他月份的生日禮金、年終獎金在下方「其他人事支出」新增。', '按「匯出人事費明細（Excel）」，下載照協會格式的全年人事費經費明細：每月薪資、薪資(2)、生日禮金、考核獎金、年終獎金每張一列，上面有委辦人事費預算、已用幾 %、剩餘。系統啟用前已用、從 Excel 補登的月份各一列合計（灰底）。看哪一年就匯出哪一年，要匯出去年的，先把月份切到去年。', '116 年起按「＋ 代班薪資」會記委辦費-業務費（項目「臨時/代理人員工資」），各間要在 116 年的預算裡加這一項；委辦業務費不夠時和其他業務費一樣自動挪用、拆單。115 年的照舊記人事費。'] },
   { id: 'fee', t: '月費與收據', shot: 'fee', steps: ['名單沿用上個月，月費和餐點費依上課天數和生日自動算。餐點費看孩子到當月 1 號滿幾個月：未滿 6 個月不收、未滿 1 歲 300 元、滿 1 歲 600 元。', '有延托、保險、退費的孩子，按「修改」填寫；退費填負數。延托日期、退費原因（選填）會印在家長簽收單的金額後面。備註會列在月費表下方，也會印在那位孩子的收據摘要裡；打錯了按那則備註的「修改」，收據已經印過的，改完要重印那一張。月費、餐點費預設系統算，要改金額就在「修改」裡的「月費」「餐點費」欄填數字，清空就回到系統算的。', '按「家長簽收單」印這個月給家長簽名的學費明細，一頁 10 位（2 欄 × 5 列）。按「匯出月費 Excel」下載全年的月費表：1～12 月左右排開，每個月有編碼（收據號碼）、座號、姓名、月費、餐費、保險費、延托費、退費、總計、合計和備註，每記一個月就多一個月。', '按「列印收據」，每位孩子一頁三聯。收據號碼在列印時確定，印過的不會再變；每年 1 月從 001 號重新開始。', '收據日期在頁面最上面，預設每月 15 號（遇週末順延），每個月可以自己改；預設幾號在「設定 → 收據」改，優化比、契約價金也可以設不同的預設日。', '每位孩子那一列都寫收據號碼和日期；只印一張就按那一列的「印這張」。', '要一次印好幾張，或改好幾張的日期：按「勾選多張（改日期／一起印）」，勾選後在畫面最下方按「列印勾選的」，或選日期按「套用日期」（只改勾選的，沒勾的維持原日期）。', '頁面下方「請款收據」：1、4、7、10 月會出現優化比（繳款人預設屏東縣政府；1 月是前一年第四期），1、2、7、10 月會出現契約價金（繳款人預設協會）。按「填寫」確認金額、貼上摘要，再按「列印」。其他要開的收據按「＋ 其他收據」。'] },
-  { id: 'report', t: '報表', shot: 'report', steps: ['「年度經費報表」照每月報表的格式，自動算每月收入、支出、損益，和委辦費、行管費用了幾 %。', '優化比、提升托育品質、縣府補助款到帳時，按「＋ 新增撥款收入」；補助款要選期別（第一期、第二期⋯），每一期各一列。', '按「列印（A4 橫式）」印一頁；按「匯出 Excel」下載和原本格式一樣的 Excel（標楷體、顏色、公式），有三個分頁：每月報表、人事費明細、業務費明細。', '「成果報告用收支表」：縣府補助款、委辦費、行政管理費用契約金額，其他用全年合計，自動算盈餘。按「複製表格（貼到 Word）」再到 Word 貼上，或按「下載 Word 檔」。兒童團體保險、提升托育品質是代收代辦，收付不一樣時上方會提醒；從 Excel 補登的月份要另外填家長繳的保險費合計。', '委辦業務費有項目快用完或超支時，報表頁會列出「不夠用的項目」，按「補足」選要從哪一項轉出、金額，業務費總額不變；挪用紀錄可以還原。', '合併成憑證時委辦業務費不夠：只剩一個項目還有錢時，系統自動把那項的錢挪過來、不夠的部分拆給營運收入支應-業務費；每一項都沒錢時，整張改由營運收入支應付；兩項以上各剩一點時，要自己挪錢或選拆單。', '系統啟用前的月份，按「從 Excel 補登」選原本的經費明細檔，核對數字後按「補登」。補登之後才在系統新增的憑證、撥款收入會自動加上去；Excel 那個月沒有月費的，用系統算的月費。Excel 裡系統沒有固定位置的列（例如開辦費）可以勾選匯入成「其他經費來源」，列在報表最下方，連年度預算一起帶入；已經補登過的話，選「只加入勾選的其他經費來源」，原本的數字不會動。要交縣府時按「產出核銷報表」。'] },
+  { id: 'report', t: '報表', shot: 'report', steps: ['「年度經費報表」照每月報表的格式，自動算每月收入、支出、損益，和委辦費、行管費用了幾 %。', '優化比、提升托育品質、縣府補助款到帳時，按「＋ 新增撥款收入」；補助款要選期別（第一期、第二期⋯），每一期各一列。', '按「列印（A4 橫式）」印一頁；按「匯出 Excel」下載和原本格式一樣的 Excel（標楷體、顏色、公式），有三個分頁：每月報表、人事費明細、業務費明細。', '交成果報告、核銷資料時，按右上角「成果報告與核銷報表」，先選月份（例如 1–6 月），常交的期間可以「存成常用」。下面會一次產出三樣：收支表（按「複製表格」貼到 Word，或下載 Word 檔）、經費支出摘要（列印）、那段期間的經費明細 Excel。1–12 月可以勾「加列補助款、總計和盈餘」。兒童團體保險、提升托育品質是代收代辦，選 1–12 月時會比對收付；從 Excel 補登的月份要另外填家長繳的保險費合計。', '委辦業務費有項目快用完或超支時，報表頁會列出「不夠用的項目」，按「補足」選要從哪一項轉出、金額，業務費總額不變；挪用紀錄可以還原。', '合併成憑證時委辦業務費不夠：只剩一個項目還有錢時，系統自動把那項的錢挪過來、不夠的部分拆給營運收入支應-業務費；每一項都沒錢時，整張改由營運收入支應付；兩項以上各剩一點時，要自己挪錢或選拆單。', '系統啟用前的月份，按「從 Excel 補登」選原本的經費明細檔，核對數字後按「補登」。補登之後才在系統新增的憑證、撥款收入會自動加上去；Excel 那個月沒有月費的，用系統算的月費。Excel 裡系統沒有固定位置的列（例如開辦費）可以勾選匯入成「其他經費來源」，列在報表最下方，連年度預算一起帶入；已經補登過的話，選「只加入勾選的其他經費來源」，原本的數字不會動。要交縣府時按「成果報告與核銷報表」。'] },
   { id: 'trash', t: '刪錯了怎麼辦', shot: 'trash', steps: ['刪除的發票、取消的憑證會在「更多 → 垃圾桶」放 30 天。', '按「救回」就回到原本的地方，任何一台裝置都能救。', '剛刪掉時，畫面下方的提示也有「復原」可以按。', '憑證做錯想沿用同一個編號：先取消憑證，再到垃圾桶按「永久刪除」，下一張新做的憑證就會用這個編號。'] },
   { id: 'backup', t: '備份與還原', shot: 'backup', steps: ['建議每個月到「更多 → 設定 → 備份」按「下載備份」，存到電腦。', '萬一資料被改錯，按「從備份還原」，選那個備份檔。', '還原前會先自動下載一份目前的資料，還原錯了還能再還原回來。', '備份之後才新增的資料不會被刪掉。', '管理者每月 25 號起會看到提醒，到「設定 → 備份」按「一次下載四間」，會下載四間的每月報表（Excel）和備份（還原用）兩個檔案。還原時選這個四間的備份檔也可以，會自動取出目前這間。', '協會出納要四間的月費：管理者到「設定 → 備份」按「四間的月費（Excel）」，或在月費頁按「管理者：四間月費 Excel」（匯出月費頁正在看的那一年）。一個檔案、一間一張工作表，1～12 月左右排開。'] },
   { id: 'install', t: '安裝成 App', steps: ['iPhone、iPad：用 Safari 開啟，按分享 →「加入主畫面」。', 'Android：用 Chrome 開啟，按右上選單 →「加到主畫面」或「安裝應用程式」。', '電腦（Windows、Mac、Chromebook）：用 Chrome 或 Edge 開啟，按網址列右邊的安裝圖示。', '從 LINE 點開的話，請先選「用預設瀏覽器開啟」，登入才會留下來。'] },
@@ -1450,8 +1511,8 @@ function importPreview(res, file) {
     store.batch(ops).catch(fail());
     const patch = { manualUntil: { ...(N.manualUntil || {}), [y]: mu } };
     if ($('#impB') && $('#impB').checked) {
-      const old = y === CY ? budNow() : (N.contractY || {})[y] || { p: 0, b: 0, a: 0 };
-      if (y === CY) { if (B.wbHR) patch.wbPersonBudget = B.wbHR; if (B.wbBiz) patch.wbBizTotal = B.wbBiz; if (B.adm) patch.admBudget = B.adm }          // 補登去年的不動今年的預算
+      const old = contractOf(y);
+      if (y >= budYear()) { if (B.wbHR) patch.wbPersonBudget = B.wbHR; if (B.wbBiz) patch.wbBizTotal = B.wbBiz; if (B.adm) patch.admBudget = B.adm }          // 補登前一年的，不動今年的預算
       patch.contractY = contractKeep(y, { p: B.wbHR || old.p, b: B.wbBiz || old.b, a: B.adm || old.a });
     }
     if (y === CY && hasBud) patch.cusBudget = { ...(N.cusBudget || {}), ...budOf };
@@ -1469,21 +1530,20 @@ $('#importFile').addEventListener('change', async e => {
     importPreview(res, f.name);
   } catch (err) { console.error(err); toast('這個檔案讀不出來，請確認是 Excel 檔（.xlsx）。') }
 });
-function govSheet(f, t) {
-  let pers = 0, biz = 0, op = 0, total = 0, wbP = 0;
-  for (let m = f; m <= t; m++) {
-    const d = monthDoc(CY, m);
-    for (const r of d.payroll || []) { pers += payAmt(r); if (paySrc(r) === '委辦費-人事費') wbP += payAmt(r); else op += payAmt(r); }
-    if (d.payroll) biz += +(d.supervisor ?? N.supervisor) || 0;
-    for (const v of vouchersOf(CY, m)) { if (v.kind === 'hr' && isHRsrc(v.src)) { pers += v.amount; if (v.src.startsWith('營運')) op += v.amount; } else { if (v.src === '委辦費-業務費') biz += v.amount; else if (v.src.startsWith('營運')) op += v.amount; } }
-    total += monthExpense(CY, m);
-  }
-  const pB = +N.wbPersonBudget || 0, pU = wbPersonUsed(), bB = +N.wbBizTotal || 0, bU = wbBizUsed();
-  const row = (a, b) => `<tr><td>${a}</td><td style="text-align:right">${b}</td></tr>`;
-  return `<h3>${esc(N.full)}</h3><h4>${CY}年 ${f}–${t} 月經費支出摘要</h4>
-  <table><tbody>${row('期間總支出', fmt(total) + ' 元')}${row('人事費支出', fmt(pers) + ' 元')}${row('委辦業務費支出（含${esc(N.firstItem)}）', fmt(biz) + ' 元')}${row('營運收入支應支出', fmt(op) + ' 元')}
-  ${row('委辦人事費：已用／預算', `${fmt(pU)} ／ ${fmt(pB)} 元（${pct(pU, pB)}%），剩 ${fmt(pB - pU)} 元`)}${row('委辦業務費：已用／預算', `${fmt(bU)} ／ ${fmt(bB)} 元（${pct(bU, bB)}%），剩 ${fmt(bB - bU)} 元`)}</tbody></table>
-  <p style="font-size:13px;margin-top:12px">已用金額計至列印當天；系統啟用前的支出依「報表 → 設定預算」填寫的已用金額計算。明細可匯出業務費明細 Excel 附上。</p>`;
+// 支出摘要：全部從年度經費報表的每月數字算（補登月份才不會變 0）；委辦費已用算到選的最後一個月
+function govRows(y, f, t) {
+  const { R, total } = periodData(y, f, t), A = annual(y), c = yearBud(y), noMan = !manualUntil(y);
+  const upto = r => r.v.slice(0, t).reduce((a, v) => a + (v || 0), 0), pU = upto(A.wb[0]) + (noMan ? c.pb : 0), bU = upto(A.wb[1]) + (noMan ? Object.values(c.ub).reduce((a, v) => a + (+v || 0), 0) : 0);
+  const use = (u, b) => b ? `${fmt(u)} ／ ${fmt(b)} 元（${pct(u, b)}%），剩 ${fmt(b - u)} 元` : `${fmt(u)} 元（還沒填預算）`, q = R.qHR + R.qBiz, op = R.opHR + R.opBiz + R.opBonus + R.opMeal + R.opIns;
+  return [['期間總支出', fmt(total) + ' 元'], ['委辦人事費支出', fmt(R.wbHR) + ' 元'], [`委辦業務費支出（含${N.firstItem}）`, fmt(R.wbBiz) + ' 元'], ['營運收入支應支出', fmt(op) + ' 元'],
+    ...(q ? [['提升托育品質支出', fmt(q) + ' 元']] : []), ...(R.adm ? [['行政管理費支出', fmt(R.adm) + ' 元']] : []),
+    ['人事費支出（委辦＋營運收入支應' + (R.qHR ? '＋提升托育品質' : '') + '）', fmt(R.wbHR + R.opHR + R.opBonus + R.qHR) + ' 元'],
+    [`委辦人事費到 ${t} 月：已用／預算`, use(pU, c.p)], [`委辦業務費到 ${t} 月：已用／預算`, use(bU, c.b)]];
+}
+function govSheet(y, f, t) {
+  return `<h3>${esc(N.full)}</h3><h4>${y}年 ${perT(f, t).replace('-', '–').replace('月', ' 月')}經費支出摘要</h4>
+  <table><tbody>${govRows(y, f, t).map(([a, b]) => `<tr><td>${esc(a)}</td><td style="text-align:right">${b}</td></tr>`).join('')}</tbody></table>
+  <p style="font-size:13px;margin-top:12px">列印日期 ${CY}/${CM}/${CD}${!manualUntil(y) && (yearBud(y).pb || Object.values(yearBud(y).ub).some(v => +v)) ? '；委辦費已用包含系統啟用前的金額（設定預算填的）' : ''}</p>`;
 }
 
 /* ===== 預覽（一頁一張、可滑動） ===== */
@@ -2222,17 +2282,18 @@ function manualRaw(y, m) { const r = { cus: {} }; for (const x of (monthDoc(y, m
 const manualNote = (y, m) => ({ no: '', payee: '', desc: `${y}年${m}月（從 Excel 補登的合計，明細見原本的帳）`, sum: true });
 const payeeOf = v => v.kind === 'inv' ? payeeLabel(v) : v.payee;
 
-function bizSheet(y) {
+function bizSheet(y, f = 1, t = 12) {          // f、t：只列這段期間；剩餘會扣掉前面月份已經用的
+  const YB = yearBud(y), part = f > 1 || t < 12, inR = v => { const m = v.m || +String(v.no).slice(-4, -2); return m >= f && m <= t };
   const C = {}, M = [], rows = { 1: 53.25, 2: 13.5, 3: 13.5, 4: 30, 5: 17.25, 6: 37.15 };
   const L = colName, put = (r, c, v, s, f) => C[L(c) + r] = { v, f, s };
   const box = (r1, c1, r2, c2, v, s) => { for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) put(r, c, r === r1 && c === c1 ? v : null, s); if (r1 !== r2 || c1 !== c2) M.push(`${L(c1)}${r1}:${L(c2)}${r2}`) };
-  const list = [...supRows(y), ...vouchers().filter(v => v.y === y && !isHRsrc(v.src) && inSys(y, v.m, v))].sort(byNo);
+  const whole = [...supRows(y), ...vouchers().filter(v => v.y === y && !isHRsrc(v.src) && inSys(y, v.m, v))].sort(byNo), list = whole.filter(inR), early = whole.filter(v => !inR(v) && (v.m || +String(v.no).slice(-4, -2)) < f);
   // 開頭的合計列：系統啟用前已用（委辦業務費各細項）、補登月份 Excel 的金額（委辦業務費以外）
   const head0 = [];
-  const UB = y === CY ? Object.fromEntries(Object.entries(N.usedBefore || {}).filter(([, a]) => +a)) : {};
-  if (Object.keys(UB).length) head0.push({ no: '', payee: '', src: '委辦費-業務費', desc: '系統啟用前已用（設定預算填的金額）', byCat: UB, amount: Object.values(UB).reduce((a, b) => a + +b, 0), sum: true });
+  const UB = Object.fromEntries(Object.entries(YB.ub).filter(([, a]) => +a));
+  if (Object.keys(UB).length && f === 1) head0.push({ no: '', payee: '', src: '委辦費-業務費', desc: '系統啟用前已用（設定預算填的金額）', byCat: UB, amount: Object.values(UB).reduce((a, b) => a + +b, 0), sum: true });
   const BIZ_K = { opBiz: '營運收入支應-業務費', opMeal: '營運收入支應-餐點費', opIns: '營運收入支應-兒童團體保險', qBiz: '提升托育品質-業務費', adm: '委辦費-行管費' };
-  for (let m = 1; m <= manualUntil(y); m++) { const r = manualRaw(y, m); Object.entries(BIZ_K).forEach(([k, src]) => { if (+r[k]) head0.push({ ...manualNote(y, m), src, amount: +r[k] }) }); Object.entries(r.cus).forEach(([src, a]) => { if (+a) head0.push({ ...manualNote(y, m), src, amount: +a }) }) }
+  for (let m = f; m <= Math.min(t, manualUntil(y)); m++) { const r = manualRaw(y, m); Object.entries(BIZ_K).forEach(([k, src]) => { if (+r[k]) head0.push({ ...manualNote(y, m), src, amount: +r[k] }) }); Object.entries(r.cus).forEach(([src, a]) => { if (+a) head0.push({ ...manualNote(y, m), src, amount: +a }) }) }
   list.unshift(...head0);
   // 委辦業務費細項：設定裡的項目，加上憑證用到但設定已經刪掉的
   const items = wbItems().filter(k => k !== SUB_CAT || subBiz(y)); list.forEach(v => (v.byCat ? Object.keys(v.byCat) : v.src === '委辦費-業務費' && v.cat ? [v.cat] : []).forEach(k => { if (!items.includes(k)) items.push(k) }));
@@ -2245,23 +2306,26 @@ function bizSheet(y) {
   box(1, 0, 1, last, xlTitle(), { fill: 'CFE2F3', sz: 17, wrap: true });
   box(2, 0, 5, 3, '業務費  經費明細表', { fill: pink, sz: 18 });
   box(2, 4, 2, 3 + n, '委辦費業務費', { fill: 'DBE5F1' });
-  box(3, 4, 3, 3 + n, null, { fmt: XF }); C[L(4) + 3].f = `SUM(${L(4)}5:${L(3 + n)}5)`; C[L(4) + 3].v = items.reduce((a, k) => a + (+(N.budget || {})[k] || 0), 0);
-  items.forEach((k, i) => { put(4, 4 + i, k, { ...hd, fmt: XF }); put(5, 4 + i, +(N.budget || {})[k] || null, { bold: true, fmt: XF }) });
+  box(3, 4, 3, 3 + n, null, { fmt: XF }); C[L(4) + 3].f = `SUM(${L(4)}5:${L(3 + n)}5)`; C[L(4) + 3].v = items.reduce((a, k) => a + (+YB.items[k] || 0), 0);
+  items.forEach((k, i) => { put(4, 4 + i, k, { ...hd, fmt: XF }); put(5, 4 + i, +YB.items[k] || null, { bold: true, fmt: XF }) });
   box(2, cIns, 3, cIns, null, { fill: 'EAF1DD' }); put(4, cIns, '兒童團體保險', { ...hd, fill: 'EAF1DD' }); put(5, cIns, null, { bold: true, fmt: XF });
   const head = (c, t, fill) => { box(2, c, 4, c, t, { ...hd, fill }); put(5, c, null, { bold: true, fmt: XF }) };
   head(cOp, '營運收入\n支應', 'DAEEF3'); head(cMeal, '餐點費', 'DAEEF3'); head(cQ, `${y}年\n提升托育品質`, 'E5DFEC'); head(cTot, '總計'); head(cAdm, `${y}年度\n行管費`, 'F2F2F2'); head(cRisk, risk || '風險預備金', 'FAEDA0');
   // 資料列用金額那一欄的表頭顏色（Hedy 11/23）；委辦費（業務費、行管費）一律白色
   const rowFill = { [cIns]: 'EAF1DD', [cOp]: 'DAEEF3', [cMeal]: 'DAEEF3', [cQ]: 'E5DFEC', [cRisk]: 'FAEDA0' };
   extra.forEach((s, i) => head(cRisk + 1 + i, s));
-  if (+N.admBudget) C[L(cAdm) + 5].v = +N.admBudget;
-  extra.concat(risk ? [risk] : []).forEach(s => { const b = +(N.cusBudget || {})[s]; if (b) C[L(s === risk ? cRisk : cRisk + 1 + extra.indexOf(s)) + 5].v = b });
+  if (YB.a) C[L(cAdm) + 5].v = YB.a;
+  extra.concat(risk ? [risk] : []).forEach(s => { const b = +YB.cb[s]; if (b) C[L(s === risk ? cRisk : cRisk + 1 + extra.indexOf(s)) + 5].v = b });
   C[L(cTot) + 5].f = `SUM(${L(4)}5:${L(cQ)}5)`;
   ['支出憑證編號', '廠商/代墊/受款人', '經費來源', '用途說明'].forEach((t, i) => put(6, i, t, { fill: pink, wrap: true, ...(i === 2 ? { color: 'FF0000' } : {}), ...(i === 3 ? { sz: 14 } : {}) }));
   const rng = c => `${L(c)}${top}:${L(c)}${end}`, amtAt = (v, c) => v.byCat ? (c >= 4 && c < 4 + n ? +v.byCat[items[c - 4]] || 0 : 0) : colOf(v) === c ? +v.amount || 0 : 0, sumOf = c => list.reduce((a, v) => a + amtAt(v, c), 0);
+  // 前面月份已經用的（不在這張表上）：委辦業務費各細項、行管費、有預算的其他經費來源
+  const AP = part && f > 1 ? annual(y) : null, before = r => Math.round(r.v.slice(0, f - 1).reduce((x, v) => x + (v || 0), 0));
+  const prior = c => !AP ? 0 : c < 4 + n ? (+UB[items[c - 4]] || 0) + early.filter(v => v.src === '委辦費-業務費' && v.cat === items[c - 4]).reduce((x, v) => x + (+v.amount || 0), 0) : c === cAdm ? before(AP.adm) : c >= cRisk ? (x => x ? before(x) : 0)(AP.cus.find(x => x.t === (c === cRisk ? risk : extra[c - cRisk - 1]))) : 0;
   for (let c = 4; c <= last; c++) {
     const used = c === cTot ? list.filter(v => colOf(v) <= cQ).reduce((a, v) => a + (+v.amount || 0), 0) : sumOf(c), b = C[L(c) + 5] && C[L(c) + 5].v;
     if (c === cOp || c === cMeal || c === cTot) put(6, c, used, { fill: yel, fmt: XF }, `SUBTOTAL(9,${rng(c)})`);       // 這三欄範本是「已用」，其他是「剩餘」
-    else put(6, c, (+b || 0) - used, { fill: yel, fmt: XF }, `${L(c)}5-SUM(${rng(c)})`);
+    else { const pre = prior(c); put(6, c, (+b || 0) - used - pre, { fill: yel, fmt: XF }, `${L(c)}5-SUM(${rng(c)})${pre ? `-${pre}` : ''}`) }
   }
   list.forEach((v, i) => {
     const r = top + i, c0 = colOf(v); rows[r] = 33;
@@ -2279,17 +2343,18 @@ function bizSheet(y) {
     put(r, cMon + 1, v.no ? 1 : 0, nb, `SUBTOTAL(103,A${r})`);
     put(r, cMon + 2, colOf(v) < cIns ? +v.amount || 0 : 0, { ...nb, fmt: XF }, `SUM(${L(4)}${r}:${L(3 + n)}${r})`);
   });
-  return { name: `${y}年${N.short}委辦費-業務費`.slice(0, 31), cells: C, merges: M, rows, landscape: true, paper: 8, tall: true, titles: '$1:$6', freeze: 'E7', filter: `A6:${L(cMon)}${end}`,
+  return { name: `${y}年${part ? perT(f, t) : ''}${N.short}委辦費-業務費`.slice(0, 31), cells: C, merges: M, rows, landscape: true, paper: 8, tall: true, titles: '$1:$6', freeze: 'E7', filter: `A6:${L(cMon)}${end}`,
     cols: [16.5, 24, 24.8, 58.8, ...items.map(() => 12.2), 14.6, 15.1, 12, 14.5, 16, 16.5, 14.5, ...extra.map(() => 14), 10.6, 8.8, 11] };
 }
-function hrSheet(y) {
+function hrSheet(y, f = 1, t = 12) {
+  const YB = yearBud(y), part = f > 1 || t < 12, inR = v => { const m = v.m || +String(v.no).slice(-4, -2); return m >= f && m <= t };
   const C = {}, M = [], rows = { 1: 53.25 };
   const L = colName, put = (r, c, v, s, f) => C[L(c) + r] = { v, f, s };
   const box = (r1, c1, r2, c2, v, s) => { for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) put(r, c, r === r1 && c === c1 ? v : null, s); if (r1 !== r2 || c1 !== c2) M.push(`${L(c1)}${r1}:${L(c2)}${r2}`) };
-  const list = [...payRowsOf(y), ...vouchers().filter(v => v.y === y && isHRsrc(v.src) && inSys(y, v.m, v))].sort(byNo), head0 = [];
-  if (y === CY && !manualUntil(y) && +N.wbPersonUsedBefore) head0.push({ no: '', payee: '', src: '委辦費-人事費', desc: '系統啟用前已用（設定預算填的金額）', amount: +N.wbPersonUsedBefore, sum: true });
+  const list = [...payRowsOf(y), ...vouchers().filter(v => v.y === y && isHRsrc(v.src) && inSys(y, v.m, v))].filter(inR).sort(byNo), head0 = [];
+  if (f === 1 && !manualUntil(y) && YB.pb) head0.push({ no: '', payee: '', src: '委辦費-人事費', desc: '系統啟用前已用（設定預算填的金額）', amount: YB.pb, sum: true });
   const HR_K = { wbHR: '委辦費-人事費', opHR: '營運收入支應-人事費', opBonus: '營運收入支應-年終獎金', qHR: '提升托育品質-人事費' };
-  for (let m = 1; m <= manualUntil(y); m++) { const r = manualRaw(y, m); Object.entries(HR_K).forEach(([k, src]) => { if (+r[k]) head0.push({ ...manualNote(y, m), src, amount: +r[k] }) }) }
+  for (let m = f; m <= Math.min(t, manualUntil(y)); m++) { const r = manualRaw(y, m); Object.entries(HR_K).forEach(([k, src]) => { if (+r[k]) head0.push({ ...manualNote(y, m), src, amount: +r[k] }) }) }
   list.unshift(...head0);
   const colOf = v => 4 + HR_SRCS.indexOf(v.src), pink = 'FDE9D9', yel = 'FFFF00', top = 8, end = Math.max(top + list.length - 1, top + 24);
   const used = s => list.filter(v => v.src === s).reduce((a, v) => a + (+v.amount || 0), 0);
@@ -2297,9 +2362,9 @@ function hrSheet(y) {
   box(2, 0, 6, 3, '人事費 - 經費明細表', { fill: pink });
   put(2, 4, '委辦費人事費', { fill: 'E5DFEC', fmt: XF });
   box(2, 5, 5, 5, '營運收入支應\n(預估)', { fill: 'EAF1DD', wrap: true }); box(2, 6, 5, 6, '年終獎金', { fill: 'DAEEF3', wrap: true }); box(2, 7, 5, 7, '提升托育品質', { fill: 'FFF2CC', wrap: true }); box(2, 8, 5, 8, '總計', {});
-  const B = +N.wbPersonBudget || 0, wbU = used('委辦費-人事費');
-  put(3, 4, B || null, { bold: true, fmt: XF }); put(4, 4, '人事費', {}); put(5, 4, B ? wbU / B : 0, { fmt: '0%' }, 'IF(E3=0,0,E7/E3)');
-  put(6, 4, B - wbU, { bold: true, fmt: XF }, 'E3-E7'); [5, 6, 7].forEach(c => put(6, c, null, { bold: true, fmt: XF })); put(6, 8, B - wbU, { bold: true, fmt: XF }, 'SUM(E6:F6)');
+  const B = YB.p, pre = f > 1 ? Math.round(annual(y).wb[0].v.slice(0, f - 1).reduce((a, v) => a + (v || 0), 0) + (manualUntil(y) ? 0 : YB.pb)) : 0, wbU = used('委辦費-人事費') + pre, plus = pre ? `+${pre}` : '', minus = pre ? `-${pre}` : '';
+  put(3, 4, B || null, { bold: true, fmt: XF }); put(4, 4, '人事費', {}); put(5, 4, B ? wbU / B : 0, { fmt: '0%' }, `IF(E3=0,0,${pre ? `(E7${plus})` : 'E7'}/E3)`);
+  put(6, 4, B - wbU, { bold: true, fmt: XF }, `E3-E7${minus}`); [5, 6, 7].forEach(c => put(6, c, null, { bold: true, fmt: XF })); put(6, 8, B - wbU, { bold: true, fmt: XF }, 'SUM(E6:F6)');
   ['支出憑證編號', '廠商/代墊/\n受款人', '經費來源', '用途說明'].forEach((t, i) => put(7, i, t, { fill: pink, wrap: true, ...(i === 2 ? { color: 'FF0000' } : {}) }));
   HR_SRCS.forEach((s, i) => put(7, 4 + i, used(s), { fill: yel, fmt: XF }, `SUBTOTAL(9,${L(4 + i)}${top}:${L(4 + i)}${end})`));
   put(7, 8, list.reduce((a, v) => a + (+v.amount || 0), 0), { fill: yel, fmt: XF }, `SUBTOTAL(9,I${top}:I${end})`);
@@ -2313,7 +2378,7 @@ function hrSheet(y) {
   });
   for (let r = top + list.length; r <= end; r++) { rows[r] = 24; for (let c = 0; c <= 8; c++) put(r, c, null, { fmt: c > 3 ? XF : undefined }) }
   list.forEach((v, i) => { const r = top + i; put(r, 9, v.no ? `${+v.no.slice(-4, -2)}月` : '', { border: false }, `IF(A${r}="","",VALUE(MID(A${r},${v.no ? v.no.length - 3 : 5},2))&"月")`); put(r, 10, v.no ? 1 : 0, { border: false }, `SUBTOTAL(103,A${r})`) });
-  return { name: `${y}年${N.short}委辦費-人事費`.slice(0, 31), cells: C, merges: M, rows, tall: true, titles: '$1:$7', freeze: 'E8', filter: `A7:J${end}`, cols: [18.4, 17.2, 25.9, 52.6, 18, 16.9, 16.9, 16.9, 17.4, 6.8, 3] };
+  return { name: `${y}年${part ? perT(f, t) : ''}${N.short}委辦費-人事費`.slice(0, 31), cells: C, merges: M, rows, tall: true, titles: '$1:$7', freeze: 'E8', filter: `A7:J${end}`, cols: [18.4, 17.2, 25.9, 52.6, 18, 16.9, 16.9, 16.9, 17.4, 6.8, 3] };
 }
 // 月費年度表：1～12 月左右排開，每個月一塊（照「115年收費」），下面接合計和備註
 const FEE_HEAD = ['F2DBDB', 'FCE4D6', 'E2EFDA', 'DDEBF7', 'FFF2CC', 'EDEDED'];
@@ -2515,6 +2580,7 @@ document.addEventListener('click', e => {
   }
   if (t.dataset.cashsel) { const id = t.dataset.cashsel; cashOff.has(id) ? cashOff.delete(id) : cashOff.add(id); return render() }
   if (t.dataset.unsettle) return unsettle(t.dataset.unsettle);
+  if (t.dataset.rsper) { [RS_F, RS_T] = t.dataset.rsper.split('-').map(Number); return render() }
   if (t.dataset.gobud) { BUD_OPEN = true; const done = () => { const b = $('#budBox'); if (b) { b.open = true; b.scrollIntoView({ block: 'start', behavior: 'smooth' }) } }; if (view === 'report') return done(); go('report'); return setTimeout(done, 60) }
   if (t.dataset.move != null) return moveDialog(t.dataset.move);
   if (t.dataset.unmove) { const r = (N.wbMoves || []).find(x => x.id === t.dataset.unmove); if (!r) return; return ask('還原挪用', `<p class="hint">把${esc(r.to)}的 ${fmt(r.amount)} 元還給${esc(r.from)}？${wbLeft(r.to) < r.amount ? `還原後${esc(r.to)}會超支 ${fmt(r.amount - wbLeft(r.to))} 元。` : ''}</p>`, () => undoMove(r.id), '還原') }
@@ -2707,10 +2773,10 @@ document.addEventListener('click', e => {
       const v = $('#rsIns').value.trim(), y = RS_Y; if (v === '' || !(+v >= 0)) return toast('請填家長繳的兒童團體保險費合計，沒有收就填 0。');
       const key = rsWith(y, () => insIncome(y)).key; store.setSettings({ insIn: { [y]: { a: Math.round(+v), ms: key } } }).catch(fail()); return toast('已儲存，收付已重新比對。')
     }
-    case 'govReport': return ask('產出核銷報表', `<div class="two"><label>從<select id="gF">${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${i + 1} 月</option>`).join('')}</select></label><label>到<select id="gT">${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${i + 1 === Math.min(6, CM) ? 'selected' : ''}>${i + 1} 月</option>`).join('')}</select></label></div><p class="hint">會產出這段期間的總支出、人事費／業務費／營運收入各支出多少，以及委辦費已用幾 %、還剩多少。明細請另外匯出業務費明細 Excel。</p>`, () => {
-      const f = +$('#gF').value, t2 = +$('#gT').value; if (f > t2) { toast('開始月份不能晚於結束月份。'); return false }
-      setTimeout(() => openPreview({ title: `核銷報表（${f}–${t2} 月）`, pages: [govSheet(f, t2)] }), 0);
-    }, '產出');
+    case 'govReport': { if (!rsLoaded(RS_Y)) return toast('資料還在讀取，請稍等一下。'); const y = RS_Y; return openPreview({ title: `${y} 年 ${curT()}經費支出摘要`, pages: [rsWith(y, () => govSheet(y, RS_F, RS_T))] }) }
+    case 'rsXlsx': return rsXlsx();
+    case 'rsKeep': store.setSettings({ rsPers: [...(N.rsPers || []), `${RS_F}-${RS_T}`] }).catch(fail()); return toast(`已儲存常用期間 ${curT()}。`);
+    case 'rsDrop': { const k = `${RS_F}-${RS_T}`, old = N.rsPers || []; store.setSettings({ rsPers: old.filter(p => p !== k) }).catch(fail()); return toast(`已從常用移除 ${curT()}。`, () => store.setSettings({ rsPers: old }).catch(fail())) }
     case 'demoAlert': return getAlerts().length ? maybeAlert(true) : toast('目前沒有重要提醒。');
     case 'backup': return backup();
     case 'backupAll': return backupAll();
@@ -2758,6 +2824,9 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'rsYear') return rsPick(+t.value);
+  if (t.id === 'rsF') { RS_F = +t.value; if (RS_T < RS_F) RS_T = RS_F; return render() }
+  if (t.id === 'rsT') { RS_T = +t.value; if (RS_F > RS_T) RS_F = RS_T; return render() }
+  if (t.id === 'rsFull') { RS_FULL = t.checked; return render() }
   if (t.id === 'muSel') { store.setSettings({ manualUntil: { ...(N.manualUntil || {}), [CY]: +t.value } }).catch(fail()); return toast(+t.value ? `改成補登到 ${t.value} 月。` : '不使用補登的數字。') }
   if (t.id === 'inS') { $('#inPWrap').hidden = t.value !== '縣府補助款'; return }
   if (t.id === 'fpDate') { FPD = t.value; return }
@@ -2798,5 +2867,5 @@ document.addEventListener('click', e => { const b = e.target.closest('button'); 
 const _render = render;
 render = function () { if (dirty && guardView()) return; _render(); };
 
-window.__app = { go, get store() { return store }, upgrade: upgradeSettings, fillInv: fillInvForm, openWiz, annual, nextNo, purgeTrash, wbUsed, wbPersonUsed, feeTotal, wbItems, resultData, rsWith, rsClipHTML };   // 自動測試用
+window.__app = { go, get store() { return store }, upgrade: upgradeSettings, fillInv: fillInvForm, openWiz, annual, nextNo, purgeTrash, wbUsed, wbPersonUsed, feeTotal, wbItems, resultData, periodData, rsWith, rsClipHTML, perClipHTML, bizSheet, hrSheet };   // 自動測試用
 boot();
