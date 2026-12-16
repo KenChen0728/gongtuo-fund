@@ -871,19 +871,19 @@ function resultData(y) {
   };
 }
 const rsRows = D => [...D.inc.map(([t, a], i) => ({ s: '收入', n: i ? 0 : D.inc.length + 1, t, a })), { s: '收入', t: '收入總計', a: D.incTotal, sum: 1 }, ...D.exp.map(([t, a], i) => ({ s: '支出', n: i ? 0 : D.exp.length + 1, t, a })), { s: '支出', t: '支出總計', a: D.expTotal, sum: 1 }];
-// 成果報告的期間表（Hedy 12/16 給的報告格式）：收入、經費支出兩張表，不列補助款、總計、盈餘；委辦費、行管費寫這段期間實際支出
+// 成果報告的期間表（Hedy 12/16 給的報告格式）：收入、經費支出兩張表，不列補助款、總計、盈餘；委辦費寫這段期間實際支出
 function periodData(y, f, t) {
   const A = annual(y), R = {}, sum = r => r.v.slice(f - 1, t).reduce((a, v) => a + (v || 0), 0);
   for (const r of [...A.inc, ...A.groups.flatMap(g => g.rows), ...A.wb, A.adm]) R[r.k] = sum(r);
   const qOut = R.qHR + R.qBiz, other = A.sub.filter(r => r.k === 'other').reduce((a, r) => a + sum(r), 0), T = `${y}年度${perT(f, t)}`;
   const inc = [['月費收入', R.fee], ['優化比收入', R.opt], ...(R.q ? [['提升托育品質獎勵計畫', R.q]] : [])];
-  const exp = [['委辦費 人事費用', R.wbHR], ['營運收入支應 人事費用', R.opHR + R.opBonus], ['委辦費 業務費用', R.wbBiz], ['營運收入支應 業務費用', R.opBiz + R.opIns + qOut], ['餐點費用支出', R.opMeal], ...(R.adm ? [['行政管理費', R.adm]] : [])];
+  const exp = [['委辦費 人事費用', R.wbHR], ['營運收入支應 人事費用', R.opHR + R.opBonus], ['委辦費 業務費用', R.wbBiz], ['營運收入支應 業務費用', R.opBiz + R.opIns + qOut], ['餐點費用支出', R.opMeal]];          // 行政管理費是代收代辦，付款時間不一定，不列（12/16 決定）
   // 沒有任何支出的月份：多半是系統啟用前、還沒補登
   const none = []; for (let m = f; m <= t; m++) if (monthMode(y, m) !== 'future' && !A.expRows.some(r => r.v[m - 1])) none.push(m);
   const out = [...(other ? [`其他收入 ${fmt(other)} 元`] : []), ...A.cus.filter(r => sum(r) || r.inc.slice(f - 1, t).some(Boolean)).map(r => r.t)], warn = [];
   if (none.length) warn.push({ t: `${monthList(none)}沒有支出資料。如果是系統啟用前的月份，請先按上方的「從 Excel 補登」` });
   if (out.length) warn.push({ t: `這兩張表沒有列入：${out.join('、')}` });
-  const total = A.expRows.reduce((a, r) => a + sum(r), 0), add = exp.reduce((a, x) => a + x[1], 0);
+  const total = A.expRows.reduce((a, r) => a + sum(r), 0), add = exp.reduce((a, x) => a + x[1], 0) + R.adm;
   if (Math.round(total) !== Math.round(add)) warn.push({ t: `支出合計和年度經費報表差 ${fmt(Math.abs(total - add))} 元，請先不要使用，截圖給管理者` });
   return { y, f, t, R, total, qOut, warn, parts: [{ title: `${T}收入`, rows: inc }, { title: `${T}經費支出`, head: ['經費來源', '經費金額'], rows: exp }] };
 }
@@ -961,6 +961,7 @@ function rsBody(y) {
    <div class="card rscard">${sheet}</div>
    <div class="actions start"><button type="button" class="btn primary" id="rsCopy">複製表格（貼到 Word）</button><button type="button" class="btn" id="rsDocx">下載 Word 檔</button></div>
    ${!full && (ins || P.qOut) ? `<p class="hint" ${small}>營運收入支應 業務費用包含${[...(ins ? [`兒童團體保險 ${fmt(ins)} 元`] : []), ...(P.qOut ? [`提升托育品質 ${fmt(P.qOut)} 元`] : [])].join('、')}。</p>` : ''}
+   ${!full && P.R.adm ? `<p class="hint" ${small}>行政管理費 ${fmt(P.R.adm)} 元是代收代辦，沒有列在這張表。</p>` : ''}
    ${okLine.length ? `<p class="hint" ${small}>已核對：${okLine.join('；')}。</p>` : ''}
    ${late ? `<p class="hint" ${small}>目前算到 ${CM} 月，${CM} 月的帳全部做完前金額還會變動。</p>` : ''}
    ${I && I.miss.length ? `<div class="card" style="gap:8px"><div class="title">${I.ready ? '補登月份的兒童團體保險費' : '請填補登月份的兒童團體保險費'}</div>
