@@ -334,6 +334,7 @@ input[type=date]{font:16px var(--font);padding:8px;border:1px solid var(--line);
 .anbox{border-collapse:collapse;margin-top:10px;font-size:13px;color:#000;background:#fff}
 .anbox th,.anbox td{border:1px solid #9a9a9a;padding:3px 10px;text-align:left;font-weight:400;color:#000}
 .anwrap{background:#fff;padding:0}
+.anwrap th{background:#FFFBEB}          /* 報表照紙本固定淺底黑字；沒指定的話，深色模式會套到深色底，黑字看不見 */
 .anwrap .antable{min-width:1200px}
 .anwrap .anbox{margin:10px}
 .anprint .antitle{text-align:center;font-size:15px;line-height:1.5;margin-bottom:6px}

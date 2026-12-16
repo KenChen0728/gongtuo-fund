@@ -2,7 +2,7 @@ import { createFirebaseStore, createDemoStore } from './data.js';
 import { colName } from './xlsx.js';
 import { sampleData } from './sample.js';
 
-const VERSION = '2026.12.16.4';
+const VERSION = '2026.12.16.5';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
@@ -1239,7 +1239,7 @@ function set() {
    <p class="hint" style="font-size:15px">資料存在雲端，換手機或電腦都還在。建議每個月下載一份備份存到電腦。萬一資料被改錯，可以用備份檔還原。</p>
    <div class="actions start"><button type="button" class="btn" id="backup">下載備份</button><button type="button" class="btn" id="restore">從備份還原</button></div>
   </details>
-  <div class="actions start"><button type="button" class="btn logout" id="logout" style="background:var(--bad);border-color:var(--bad);color:#fff;font-weight:700">${DEMO ? '離開範例資料' : '登出這台裝置'}</button></div>
+  <div class="actions start"><button type="button" class="btn logout" id="logout">${DEMO ? '離開範例資料' : '登出這台裝置'}</button></div>
   <p class="ver">版本 ${VERSION}・遇到問題時，把畫面截圖傳給管理者，並告知這個版本號。</p>${COPYRIGHT}`;
 }
 // 使用說明：每個主題一張真實畫面＋步驟；各頁右上「？這頁怎麼用」直接跳到對應主題
