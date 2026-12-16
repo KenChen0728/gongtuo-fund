@@ -254,11 +254,12 @@ function manualExtra(y, m) {
   const vs = vouchersOf(y, m).filter(v => (v.createdAt || 0) > at), inc = incomesOf(y, m).filter(x => (x.createdAt || 0) > at);
   const d = monthDoc(y, m), feeSys = feeTotal(y, m), feeXls = r.fee;
   const feeFix = !!(d.manual || {}).feeFix;          // 月費在「修改補登金額」手動改過：照改的，不用月費頁的應收
-  const sysFee = !feeFix && feeSys > 0 && (!r.fee || !!d.rcptPrinted || Object.keys(d.rcptNos || {}).length > 0 || !!d.rcptStart), sysPay = !r.wbHR && !r.opHR && !!monthDoc(y, m).payroll;
+  const feePart = !!r.fee && feeSys > 0 && feeSys <= r.fee - 10000;          // 月費頁比 Excel 少一個孩子以上：只填了幾位就印收據，照 Excel（12/16 公正 9 月）
+  const sysFee = !feeFix && !feePart && feeSys > 0 && (!r.fee || !!d.rcptPrinted || Object.keys(d.rcptNos || {}).length > 0 || !!d.rcptStart), sysPay = !r.wbHR && !r.opHR && !!monthDoc(y, m).payroll;
   if (sysFee) r.fee = feeSys;
   if (sysPay) addPayroll(r, y, m);
   addIncomes(r, inc); addVouchers(r, vs);
-  return { r, vs, inc, sysFee, sysPay, feeXls, feeFix, feeSys };
+  return { r, vs, inc, sysFee, sysPay, feeXls, feeFix, feeSys, feePart };
 }
 const manualMonth = (y, m) => manualExtra(y, m).r;
 const manualPayroll = (y, m) => m <= manualUntil(y) && manualExtra(y, m).sysPay;   // 補登月份但人事費用系統的
@@ -1081,6 +1082,7 @@ function addedNote(y) {
   for (let m = 1; m <= mu; m++) {
     const x = manualExtra(y, m), parts = [];
     if (x.sysFee) parts.push(x.feeXls ? `月費 ${fmt(x.r.fee)}（用月費頁的應收${x.feeXls !== x.r.fee ? `，Excel 是 ${fmt(x.feeXls)}` : ''}）` : `月費 ${fmt(x.r.fee)}（Excel 沒有，用系統的）`);
+    if (x.feePart && !x.feeFix) parts.push(`月費 ${fmt(x.feeXls)}（照 Excel；月費頁只有 ${fmt(x.feeSys)}，可能只填了幾位，沒有採用）`);
     if (x.feeFix) parts.push(`月費 ${fmt(x.feeXls)}（手動改的${x.feeSys && x.feeSys !== x.feeXls ? `，月費頁的應收是 ${fmt(x.feeSys)}` : ''}）`);
     if (x.sysPay) parts.push('人事費（Excel 沒有，用系統的）');
     if (x.vs.length) parts.push(`憑證 ${x.vs.length} 張共 ${fmt(x.vs.reduce((a, v) => a + (+v.amount || 0), 0))}`);
