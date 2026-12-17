@@ -2,7 +2,7 @@ import { createFirebaseStore, createDemoStore } from './data.js';
 import { colName } from './xlsx.js';
 import { sampleData } from './sample.js';
 
-const VERSION = '2026.12.16.6';
+const VERSION = '2026.12.17.1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
@@ -813,10 +813,11 @@ function budgetEditor() {
    和年度經費報表不同：縣府補助款、委辦費、行管費都用契約金額，不看實際入帳和實際支出；年盈餘＝收入總計－各項支出 */
 const RS_Y0 = 115;                        // 系統從 115 年開始用
 let RS_Y = CY, RS_OLD = null, RS_N = null;             // 正在看哪一年；以前年度的資料另外讀（平常只載入今年，一月連去年）
-let RS_F = 1, RS_T = 12, RS_FULL = false; // 從幾月到幾月；1–12 月可以加列補助款和盈餘
+let RS_F = 1, RS_T = 12, RS_FULL = true;  // 從幾月到幾月；1–12 月給縣府的可以選要不要列補助款和盈餘
+let RS_REAL = false;                       // 1–12 月分兩種（12/17 決定）：給縣府＝年度經費（契約金額）；實際盈餘＝當年實際入帳、實際支出，自己看的
 const rsPers = () => [...new Set([...(N.rsPers || []), '1-12'])].sort((a, b) => +a.split('-')[1] - +b.split('-')[1] || parseInt(b) - parseInt(a));   // 各間自己存的繳交期間
 const perT = (f = RS_F, t = RS_T) => f === t ? `${f}月` : `${f}-${t}月`;
-const rsAll = () => RS_F === 1 && RS_T === 12, rsFull = () => RS_FULL && rsAll();
+const rsAll = () => RS_F === 1 && RS_T === 12, rsReal = () => RS_REAL && rsAll(), rsFull = () => rsReal() || (RS_FULL && rsAll());
 const rsYears = () => Array.from({ length: CY - RS_Y0 + 1 }, (_, i) => CY - i);
 const rsLoaded = y => y === CY || (CM === 1 && y === CY - 1) || (!!RS_OLD && RS_OLD.nid === NID && RS_OLD.y === y);
 function rsWith(y, fn) {                  // 看以前年度時，暫時把那一年的資料加進來算
@@ -903,6 +904,24 @@ function resultData(y) {
     notes: [fundNote(y, A, contract), '兒童團體保險費、提升托育品質獎勵計畫為代收代辦，收支相同。'],
   };
 }
+// 實際盈餘（12/17 決定）：收入用當年實際入帳的補助款、優化比，支出用實際花掉的金額；盈餘和年度經費報表的「年盈餘」相同
+function realData(y) {
+  const A = annual(y), G = resultData(y), R = {}; for (const r of [...A.inc, ...A.groups.flatMap(g => g.rows)]) R[r.k] = r.total;
+  const sub = A.sub.filter(r => r.k === 'sub').reduce((a, r) => a + r.total, 0), other = A.sub.filter(r => r.k === 'other').reduce((a, r) => a + r.total, 0), c = contractOf(y);
+  const inc = [[G.inc[0][0], sub], ['月費收入', R.fee], ['優化比收入', R.opt], ['提升托育品質獎勵計畫', R.q], ...(other ? [['其他收入', other]] : [])], incTotal = inc.reduce((a, x) => a + x[1], 0);
+  const exp = [['委辦費 人事費用', A.wb[0].total], ['營運收入支應 人事費用', R.opHR + R.opBonus], ['委辦費 業務費用', A.wb[1].total], ['營運收入支應 業務費用', R.opBiz + R.opIns + G.qOut], ['餐點費用支出', R.opMeal], ['行政管理費', A.adm.total]];
+  const left = incTotal - exp.reduce((a, x) => a + x[1], 0); exp.push([`${y}年實際盈餘`, left]);
+  const warn = G.warn.filter(w => w.pass), cus = A.cus.filter(r => r.total || r.incTotal).map(r => r.t), early = optOf(y, 1, 12, A).prev;
+  if (Math.round(left) !== Math.round(A.lossTotal)) warn.push({ t: `盈餘和年度經費報表差 ${fmt(Math.abs(left - A.lossTotal))} 元，請先不要使用這張表，截圖給管理者` });
+  if (cus.length) warn.push({ t: `這張表沒有列入：${cus.join('、')}` });
+  const gov = G.exp[G.exp.length - 1][1], d = [[G.inc[0][0], sub - G.inc[0][1]], ['優化比', R.opt - G.inc[2][1]], ['其他收入', other], ['委辦費和行管費沒用完（或超出）', c.p + c.b + c.a - A.wb[0].total - A.wb[1].total - A.adm.total]].filter(x => Math.round(x[1]));
+  return {
+    ...G, warn, title: `${N.full}${y}年度實際收支表`, inc, incTotal, exp, expTotal: exp.reduce((a, x) => a + x[1], 0),
+    notes: [`補助款、優化比為 ${y} 年 1–12 月實際入帳金額，月費為應收金額，支出為實際支出金額。`, fundNote(y, A, c.p + c.b + c.a), ...(early ? [`優化比含 1–3 月入帳的前一年第四期 ${fmt(early)} 元。`] : [])],
+    cmp: `給${G.inc[0][0].slice(0, 2)}的盈餘是 ${fmt(gov)} 元，${Math.round(left - gov) ? `實際盈餘${left > gov ? '多' : '少'} ${fmt(Math.abs(left - gov))} 元：${d.map(([k, v]) => `${k} ${v > 0 ? '+' : '−'}${fmt(Math.abs(v))}`).join('、')}` : '和實際盈餘相同'}。`,
+  };
+}
+const rsData = y => rsReal() ? realData(y) : resultData(y);
 const rsRows = D => [...D.inc.map(([t, a], i) => ({ s: '收入', n: i ? 0 : D.inc.length + 1, t, a })), { s: '收入', t: '收入總計', a: D.incTotal, sum: 1 }, ...D.exp.map(([t, a], i) => ({ s: '支出', n: i ? 0 : D.exp.length + 1, t, a })), { s: '支出', t: '支出總計', a: D.expTotal, sum: 1 }];
 // 成果報告的期間表（Hedy 12/16 給的報告格式）：收入、經費支出兩張表，不列補助款、總計、盈餘；委辦費寫這段期間實際支出
 function periodData(y, f, t) {
@@ -933,8 +952,9 @@ async function rsXlsx() {
   if (!rsLoaded(RS_Y)) return toast('資料還在讀取，請稍等一下。');
   try {
     const { writeXlsx } = await import('./xlsx.js'), y = RS_Y, f = RS_F, t = RS_T;
-    const sheets = rsWith(y, () => rsAll() ? [annualSheet(annual(y)), hrSheet(y), bizSheet(y)] : [hrSheet(y, f, t), bizSheet(y, f, t)]);
-    if (download(`${N.short}經費明細-${y}年${rsAll() ? '' : perT()}.xlsx`, writeXlsx(sheets), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')) toast('已下載經費明細 Excel。');
+    // 每月報表的盈餘是實際入帳的，給縣府的附件不放（12/17 決定）
+    const sheets = rsWith(y, () => rsReal() ? [annualSheet(annual(y)), hrSheet(y), bizSheet(y)] : rsAll() ? [hrSheet(y), bizSheet(y)] : [hrSheet(y, f, t), bizSheet(y, f, t)]);
+    if (download(`${N.short}經費明細-${y}年${rsReal() ? '' : perT()}.xlsx`, writeXlsx(sheets), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')) toast('已下載經費明細 Excel。');
   } catch (e) { console.error(e); toast('下載沒有成功，請再試一次。') }
 }
 // 貼到 Word 用：格式全部寫在每一格裡，Word 才留得住
@@ -946,7 +966,7 @@ function rsClipHTML(D) {
 const rsText = D => [D.title, '類別\t項目\t金額（元）', ...rsRows(D).map(r => `${r.s}\t${r.t}\t${fmt(r.a)}`), ...D.notes].join('\r\n');
 async function rsCopy() {
   if (!rsLoaded(RS_Y)) return toast('資料還在讀取，請稍等一下。');
-  const full = rsFull(), D = rsWith(RS_Y, () => full ? resultData(RS_Y) : periodData(RS_Y, RS_F, RS_T)), html = full ? rsClipHTML(D) : perClipHTML(D), text = full ? rsText(D) : perText(D); let ok = false;
+  const full = rsFull(), D = rsWith(RS_Y, () => full ? rsData(RS_Y) : periodData(RS_Y, RS_F, RS_T)), html = full ? rsClipHTML(D) : perClipHTML(D), text = full ? rsText(D) : perText(D); let ok = false;
   try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]); ok = true } catch (e) { }
   if (!ok) {          // 不支援新寫法的瀏覽器：用複製事件把格式放進去
     const h = e => { e.preventDefault(); e.clipboardData.setData('text/html', html); e.clipboardData.setData('text/plain', text); ok = true };
@@ -963,24 +983,25 @@ async function rsDocx() {
       if (download(`${N.short}${P.y}年${perT()}成果報告收支表.docx`, writeDocx({ parts: P.parts.map(x => ({ ...x, rows: x.rows.map(([t, a]) => [t, won(a)]) })) }), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')) toast('已下載 Word 檔。');
       return;
     }
-    const D = rsWith(RS_Y, () => resultData(RS_Y));
-    if (download(`${N.short}${D.y}年度成果報告收支表.docx`, writeDocx({ title: D.title, head: ['類別', '項目', '金額（元）'], widths: [1300, 5200, 2572], rows: rsRows(D).map(r => ({ group: r.s, first: !!r.n, label: r.t, value: fmt(r.a), sum: !!r.sum })), notes: D.notes }), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')) toast('已下載 Word 檔。');
+    const D = rsWith(RS_Y, () => rsData(RS_Y));
+    if (download(`${N.short}${D.y}年度${rsReal() ? '實際' : '成果報告'}收支表.docx`, writeDocx({ title: D.title, head: ['類別', '項目', '金額（元）'], widths: [1300, 5200, 2572], rows: rsRows(D).map(r => ({ group: r.s, first: !!r.n, label: r.t, value: fmt(r.a), sum: !!r.sum })), notes: D.notes }), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')) toast('已下載 Word 檔。');
   } catch (e) { console.error(e); toast('下載沒有成功，請再試一次。') }
 }
 function resultSection() {
-  if (RS_N !== NID) { RS_N = NID; RS_Y = CY; RS_F = 1; RS_T = 12; RS_FULL = false }          // 管理者換一間公托時，回到今年
+  if (RS_N !== NID) { RS_N = NID; RS_Y = CY; RS_F = 1; RS_T = 12; RS_FULL = true; RS_REAL = false }          // 管理者換一間公托時，回到今年
   const ys = rsYears(), y = RS_Y, cur = `${RS_F}-${RS_T}`, pers = rsPers(), opt = (v, n) => `<option value="${v}" ${v === n ? 'selected' : ''}>${v} 月</option>`, ms = Array.from({ length: 12 }, (_, i) => i + 1);
   const head = `<h2>成果報告與核銷報表<small>選月份，收支表、支出摘要、經費明細一次產出</small></h2>
    <div class="card rspick">
     <div class="seg" role="group" aria-label="繳交期間">${pers.map(p => `<button type="button" class="btn" data-rsper="${p}" aria-pressed="${p === cur}">${p === cur ? '✓ ' : ''}${p.replace('-', '–')} 月</button>`).join('')}</div>
     <div class="rsrange">${ys.length > 1 ? `<label>年度<select id="rsYear">${ys.map(v => `<option value="${v}" ${v === y ? 'selected' : ''}>民國 ${v} 年</option>`).join('')}</select></label>` : ''}<label>從<select id="rsF">${ms.map(m => opt(m, RS_F)).join('')}</select></label><label>到<select id="rsT">${ms.map(m => opt(m, RS_T)).join('')}</select></label>
     ${!pers.includes(cur) ? `<button type="button" class="btn" id="rsKeep">把 ${cur.replace('-', '–')} 月存成常用</button>` : cur !== '1-12' ? '<button type="button" class="btn" id="rsDrop">從常用移除</button>' : ''}</div>
+    ${rsAll() ? `<div class="rskind"><span class="hint" ${'style="font-size:15px"'}>收入和盈餘怎麼算</span><div class="seg" role="group" aria-label="收入和盈餘怎麼算">${[[0, `給${isKH() ? '市府' : '縣府'}（年度經費）`], [1, '實際盈餘（實際入帳）']].map(([v, n]) => `<button type="button" class="btn" data-rsreal="${v}" aria-pressed="${!!v === RS_REAL}">${!!v === RS_REAL ? '✓ ' : ''}${n}</button>`).join('')}</div></div>` : ''}
    </div>`;
   if (!rsLoaded(y)) return `${head}<div class="card"><p class="hint">正在讀取 ${y} 年的資料…</p></div>`;
   return head + rsWith(y, () => rsBody(y));
 }
 function rsBody(y) {
-  const all = rsAll(), full = rsFull(), P = periodData(y, RS_F, RS_T), D = all ? resultData(y) : null, I = D && D.ins, small = 'style="font-size:15px"';
+  const all = rsAll(), full = rsFull(), real = rsReal(), gov = isKH() ? '市府' : '縣府', P = periodData(y, RS_F, RS_T), D = all ? rsData(y) : null, I = D && D.ins, small = 'style="font-size:15px"';
   // 1–12 月才比對代收代辦（期間內收和付常不同月）
   const warn = full ? D.warn : [...P.warn, ...(D ? D.warn.filter(w => w.pass) : [])], ins = P.R.opIns, man = perManual(y, RS_F, RS_T), late = y === CY && RS_T >= CM;
   const okLine = !D ? [] : [...(I.ready && (I.total || D.insOut) && Math.round(I.total) === Math.round(D.insOut) ? [`兒童團體保險收付都是 ${fmt(D.insOut)} 元`] : []), ...((D.q || D.qOut) && Math.round(D.q) === Math.round(D.qOut) ? [`提升托育品質收付都是 ${fmt(D.qOut)} 元`] : [])];
@@ -990,23 +1011,25 @@ function rsBody(y) {
     : P.parts.map(p => `<div class="rstitle left">${esc(p.title)}</div><table class="rstable pair">${p.head ? `<thead><tr>${p.head.map(h => `<th>${h}</th>`).join('')}</tr></thead>` : ''}<tbody>${p.rows.map(([t, a]) => `<tr><td>${t.split(' ').map(x => `<span>${esc(x)}</span>`).join(' ')}</td><td class="num">${won(a)}</td></tr>`).join('')}</tbody></table>`).join('');
   return `
    ${warn.length ? `<div class="rswarn" role="status"><b>使用前請先確認</b><ul>${warn.map(w => `<li>${esc(w.t)}${w.bud ? ' <button type="button" class="btn" data-gobud="1">設定預算</button>' : ''}</li>`).join('')}</ul></div>` : ''}
-   <h3 class="rsh">1. 收支表<small>貼到成果報告</small></h3>
-   ${all ? `<label class="check" style="font-weight:400"><input type="checkbox" id="rsFull" ${full ? 'checked' : ''}> 加列補助款、總計和盈餘（補助款用契約金額，縣府要看盈餘時再勾）</label>` : ''}
+   <h3 class="rsh">1. 收支表<small>${real ? '自己看的，不是給' + gov + '的' : '貼到成果報告'}</small></h3>
+   ${all && !real ? `<label class="check" style="font-weight:400"><input type="checkbox" id="rsFull" ${full ? 'checked' : ''}> 列出補助款、總計和盈餘（補助款用年度契約金額）</label>` : ''}
    <div class="card rscard">${sheet}</div>
    <div class="actions start"><button type="button" class="btn primary" id="rsCopy">複製表格（貼到 Word）</button><button type="button" class="btn" id="rsDocx">下載 Word 檔</button></div>
    ${!full && (ins || P.qOut) ? `<p class="hint" ${small}>營運收入支應 業務費用包含${[...(ins ? [`兒童團體保險 ${fmt(ins)} 元`] : []), ...(P.qOut ? [`提升托育品質 ${fmt(P.qOut)} 元`] : [])].join('、')}。</p>` : ''}
-   ${optNote(P.opt) ? `<p class="hint" ${small}>${optNote(P.opt)}。</p>` : ''}
+   ${real ? `<p class="hint" ${small}>${D.cmp}</p>` : ''}
+   ${!real && optNote(P.opt) ? `<p class="hint" ${small}>${optNote(P.opt)}。</p>` : ''}
    ${!full && P.R.adm ? `<p class="hint" ${small}>行政管理費 ${fmt(P.R.adm)} 元是代收代辦，沒有列在這張表。</p>` : ''}
    ${okLine.length ? `<p class="hint" ${small}>已核對：${okLine.join('；')}。</p>` : ''}
    ${late ? `<p class="hint" ${small}>目前算到 ${CM} 月，${CM} 月的帳全部做完前金額還會變動。</p>` : ''}
    ${I && I.miss.length ? `<div class="card" style="gap:8px"><div class="title">${I.ready ? '補登月份的兒童團體保險費' : '請填補登月份的兒童團體保險費'}</div>
     <p class="hint" ${small}>${monthList(I.miss)}的月費是從 Excel 補登的，只有總數。請看原本「收費」工作表的「保險費」欄，填這幾個月家長繳的合計，系統才能比對收付。這個金額已經算在月費收入裡，不會重複加。${I.rec && !I.ready ? `補登的月份有變動，請重新確認（原本填 ${fmt(I.rec.a)} 元）。` : ''}</p>
     <div class="actions start" style="align-items:end"><label>家長繳的合計（元）<input type="number" inputmode="numeric" id="rsIns" min="0" value="${I.rec ? +I.rec.a || 0 : ''}"></label><button type="button" class="btn" id="saveRsIns">儲存</button></div></div>` : ''}
-   <h3 class="rsh">2. 經費支出摘要<small>原本的核銷報表</small></h3>
+   ${real ? `<h3 class="rsh">2. 年度經費明細<small>含每月報表</small></h3>
+   <div class="actions start"><button type="button" class="btn" id="rsXlsx">下載 ${y} 年經費明細（Excel）</button></div>` : `<h3 class="rsh">2. 經費支出摘要<small>原本的核銷報表</small></h3>
    <div class="card rscard"><table class="rstable pair"><tbody>${govRows(y, RS_F, RS_T).map(([a, b]) => `<tr><td>${esc(a)}</td><td class="num long">${b}</td></tr>`).join('')}</tbody></table></div>
    <div class="actions start"><button type="button" class="btn" id="govReport">列印支出摘要</button></div>
    <h3 class="rsh">3. 經費明細<small>附件</small></h3>
-   ${!all && man.length ? `<p class="hint" ${small}>${monthList(man)}是從 Excel 補登的，系統只有每月合計。這段期間的經費明細請附原本的 Excel。</p>` : `${man.length ? `<p class="hint" ${small}>${monthList(man)}是從 Excel 補登的，明細裡只有每月合計一列。</p>` : ''}<div class="actions start"><button type="button" class="btn" id="rsXlsx">下載 ${curT()} 經費明細（Excel）</button></div>`}`;
+   ${!all && man.length ? `<p class="hint" ${small}>${monthList(man)}是從 Excel 補登的，系統只有每月合計。這段期間的經費明細請附原本的 Excel。</p>` : `${man.length ? `<p class="hint" ${small}>${monthList(man)}是從 Excel 補登的，明細裡只有每月合計一列。</p>` : ''}<div class="actions start"><button type="button" class="btn" id="rsXlsx">下載 ${curT()} 經費明細（Excel）</button></div>`}`}`;
 }
 const curT = () => perT().replace('-', '–').replace('月', ' 月');
 function report() {
@@ -1251,7 +1274,7 @@ const HELP = [
   { id: 'cash', t: '零用金結算', shot: 'cash', steps: ['每月兩次，到「更多 → 零用金結算」。', '清單列主任代墊的發票，還有生日禮金、考核獎金（主任代墊），照憑證編號排列，會計可以拿著憑證依序對帳。', '預設全部勾選；這次只要結算其中幾張，把其他的勾勾拿掉，沒勾的會留到下一次。', '按「結算到今天」。還有發票沒做憑證、憑證沒印的，會先提醒你。', '結算過的清單在下方「已結算」，可以再列印；結算後才發現問題，按「退回」，發票回到本期改好再重新結算。'] },
   { id: 'staff', t: '人事費', shot: 'staff', steps: ['薪資清冊做好後，到「更多 → 人事費」。', '每位員工填這個月的「薪資總額」，經費來源預設委辦費-人事費。', '委辦人事費不夠時，按那位員工的「拆單」：下面會多兩行，① 填委辦費-人事費付多少，② 營運收入支應-人事費自動算（總額減委辦）。按「儲存本月人事費」時，營運那份會另外建一張「薪資(2)」憑證。', '按「儲存本月人事費」。員工的生日月份在「設定 → 員工名單」填好，生日那個月儲存人事費時會自動建立生日禮金（預設 500 元），首頁也會提醒。', '生日禮金、考核獎金和外聘督導費的憑證要附領款收據：建立後人事費頁最上面會列出「還沒填寫列印」的，按綠色的「列印＋領據」先填領款收據（日期、姓名、服務單位等；地址和身分證字號可以留空給領款人手寫，填了也不會存起來），印成上面粘存單、下面領款收據。', '考核獎金：打開「考核獎金（一次填所有員工）」，選期別，每位員工選等第（優等 5,000、甲等 3,000 會自動帶入，可改），按「建立考核獎金憑證」。', '12 月會多一區「年度年終獎金」，每位員工直接填金額，按「建立年終獎金憑證」一次做好。代班薪資和其他月份的生日禮金、年終獎金在下方「其他人事支出」新增。', '按「匯出人事費明細（Excel）」，下載照協會格式的全年人事費經費明細：每月薪資、薪資(2)、生日禮金、考核獎金、年終獎金每張一列，上面有委辦人事費預算、已用幾 %、剩餘。系統啟用前已用、從 Excel 補登的月份各一列合計（灰底）。看哪一年就匯出哪一年，要匯出去年的，先把月份切到去年。', '116 年起按「＋ 代班薪資」會記委辦費-業務費（項目「臨時/代理人員工資」），各間要在 116 年的預算裡加這一項；委辦業務費不夠時和其他業務費一樣自動挪用、拆單。115 年的照舊記人事費。'] },
   { id: 'fee', t: '月費與收據', shot: 'fee', steps: ['新增錯或重複的幼兒，按「修改」再按「刪除」（印過收據的不能刪），30 天內可以在垃圾桶救回；孩子畢業、離開請按「畢業／離開」。', '名單沿用上個月，月費和餐點費依上課天數和生日自動算。餐點費看孩子到當月 1 號滿幾個月：未滿 6 個月不收、未滿 1 歲 300 元、滿 1 歲 600 元。', '有延托、保險、退費的孩子，按「修改」填寫；退費填負數。延托日期、退費原因（選填）會印在家長簽收單的金額後面。備註會列在月費表下方，也會印在那位孩子的收據摘要裡；打錯了按那則備註的「修改」，收據已經印過的，改完要重印那一張。月費、餐點費預設系統算，要改金額就在「修改」裡的「月費」「餐點費」欄填數字，清空就回到系統算的。', '按「家長簽收單」印這個月給家長簽名的學費明細，一頁 10 位（2 欄 × 5 列）。按「匯出月費 Excel」下載全年的月費表：1～12 月左右排開，每個月有編碼（收據號碼）、座號、姓名、月費、餐費、保險費、延托費、退費、總計、合計和備註，每記一個月就多一個月。', '按「列印收據」，每位孩子一頁三聯。收據號碼在列印時確定，印過的不會再變；每年 1 月從 001 號重新開始。', '收據日期在頁面最上面，預設每月 15 號（遇週末順延），每個月可以自己改；預設幾號在「設定 → 收據」改，優化比、契約價金也可以設不同的預設日。', '每位孩子那一列都寫收據號碼和日期；只印一張就按那一列的「印這張」。', '要一次印好幾張，或改好幾張的日期：按「勾選多張（改日期／一起印）」，勾選後在畫面最下方按「列印勾選的」，或選日期按「套用日期」（只改勾選的，沒勾的維持原日期）。', '頁面下方「請款收據」：1、4、7、10 月會出現優化比（繳款人預設屏東縣政府；1 月是前一年第四期），1、2、7、10 月會出現契約價金（繳款人預設協會）。按「填寫」確認金額、貼上摘要，再按「列印」。其他要開的收據按「＋ 其他收據」。'] },
-  { id: 'report', t: '報表', shot: 'report', steps: ['「年度經費報表」照每月報表的格式，自動算每月收入、支出、損益，和委辦費、行管費用了幾 %。', '優化比、提升托育品質、縣府補助款到帳時，按「＋ 新增撥款收入」；補助款要選期別（第一期、第二期⋯），每一期各一列。', '按「列印（A4 橫式）」印一頁；按「匯出 Excel」下載和原本格式一樣的 Excel（標楷體、顏色、公式），有三個分頁：每月報表、人事費明細、業務費明細。', '交成果報告、核銷資料時，按右上角「成果報告與核銷報表」，先選月份（例如 1–6 月），常交的期間可以「存成常用」。下面會一次產出三樣：收支表（按「複製表格」貼到 Word，或下載 Word 檔）、經費支出摘要（列印）、那段期間的經費明細 Excel。1–12 月可以勾「加列補助款、總計和盈餘」。優化比只算今年的：1–3 月入帳的是前一年第四期，不列；1–12 月會寫滿四期。兒童團體保險、提升托育品質是代收代辦，選 1–12 月時會比對收付；從 Excel 補登的月份要另外填家長繳的保險費合計。', '委辦業務費有項目快用完或超支時，報表頁會列出「不夠用的項目」，按「補足」選要從哪一項轉出、金額，業務費總額不變；挪用紀錄可以還原。', '合併成憑證時委辦業務費不夠：只剩一個項目還有錢時，系統自動把那項的錢挪過來、不夠的部分拆給營運收入支應-業務費；每一項都沒錢時，整張改由營運收入支應付；兩項以上各剩一點時，要自己挪錢或選拆單。', '系統啟用前的月份，按「從 Excel 補登」選原本的經費明細檔，核對數字後按「補登」。補登的金額打錯了，按「修改補登金額」選月份直接改，不用重新匯入。補登之後才在系統新增的憑證、撥款收入會自動加上去；Excel 那個月沒有月費的，用系統算的月費。Excel 裡系統沒有固定位置的列（例如開辦費）可以勾選匯入成「其他經費來源」，列在報表最下方，連年度預算一起帶入；已經補登過的話，選「只加入勾選的其他經費來源」，原本的數字不會動。要交縣府時按「成果報告與核銷報表」。'] },
+  { id: 'report', t: '報表', shot: 'report', steps: ['「年度經費報表」照每月報表的格式，自動算每月收入、支出、損益，和委辦費、行管費用了幾 %。', '優化比、提升托育品質、縣府補助款到帳時，按「＋ 新增撥款收入」；補助款要選期別（第一期、第二期⋯），每一期各一列。', '按「列印（A4 橫式）」印一頁；按「匯出 Excel」下載和原本格式一樣的 Excel（標楷體、顏色、公式），有三個分頁：每月報表、人事費明細、業務費明細。', '交成果報告、核銷資料時，按右上角「成果報告與核銷報表」，先選月份（例如 1–6 月），常交的期間可以「存成常用」。下面會一次產出三樣：收支表（按「複製表格」貼到 Word，或下載 Word 檔）、經費支出摘要（列印）、那段期間的經費明細 Excel。', '選 1–12 月時，收入和盈餘有兩種算法：「給縣府（年度經費）」的補助款用年度契約金額，優化比寫滿今年四期，附件不含每月報表；「實際盈餘（實際入帳）」用今年實際收到、實際花掉的金額，和年度經費報表的年盈餘相同，自己看的，下面會寫兩種差多少、差在哪裡。', '給縣府的優化比只算今年的：1–3 月入帳的是前一年第四期，不列。兒童團體保險、提升托育品質是代收代辦，選 1–12 月時會比對收付；從 Excel 補登的月份要另外填家長繳的保險費合計。', '委辦業務費有項目快用完或超支時，報表頁會列出「不夠用的項目」，按「補足」選要從哪一項轉出、金額，業務費總額不變；挪用紀錄可以還原。', '合併成憑證時委辦業務費不夠：只剩一個項目還有錢時，系統自動把那項的錢挪過來、不夠的部分拆給營運收入支應-業務費；每一項都沒錢時，整張改由營運收入支應付；兩項以上各剩一點時，要自己挪錢或選拆單。', '系統啟用前的月份，按「從 Excel 補登」選原本的經費明細檔，核對數字後按「補登」。補登的金額打錯了，按「修改補登金額」選月份直接改，不用重新匯入。補登之後才在系統新增的憑證、撥款收入會自動加上去；Excel 那個月沒有月費的，用系統算的月費。Excel 裡系統沒有固定位置的列（例如開辦費）可以勾選匯入成「其他經費來源」，列在報表最下方，連年度預算一起帶入；已經補登過的話，選「只加入勾選的其他經費來源」，原本的數字不會動。要交縣府時按「成果報告與核銷報表」。'] },
   { id: 'trash', t: '刪錯了怎麼辦', shot: 'trash', steps: ['刪除的發票、取消的憑證會在「更多 → 垃圾桶」放 30 天。', '按「救回」就回到原本的地方，任何一台裝置都能救。', '剛刪掉時，畫面下方的提示也有「復原」可以按。', '憑證做錯想沿用同一個編號：先取消憑證，再到垃圾桶按「永久刪除」，下一張新做的憑證就會用這個編號。'] },
   { id: 'backup', t: '備份與還原', shot: 'backup', steps: ['建議每個月到「更多 → 設定 → 備份」按「下載備份」，存到電腦。', '萬一資料被改錯，按「從備份還原」，選那個備份檔。', '還原前會先自動下載一份目前的資料，還原錯了還能再還原回來。', '備份之後才新增的資料不會被刪掉。', '管理者每月 25 號起會看到提醒，到「設定 → 備份」按「一次下載四間」，會下載四間的每月報表（Excel）和備份（還原用）兩個檔案。還原時選這個四間的備份檔也可以，會自動取出目前這間。', '協會出納要四間的月費：管理者到「設定 → 備份」按「四間的月費（Excel）」，或在月費頁按「管理者：四間月費 Excel」（匯出月費頁正在看的那一年）。一個檔案、一間一張工作表，1～12 月左右排開。'] },
   { id: 'install', t: '安裝成 App', steps: ['iPhone、iPad：用 Safari 開啟，按分享 →「加入主畫面」。', 'Android：用 Chrome 開啟，按右上選單 →「加到主畫面」或「安裝應用程式」。', '電腦（Windows、Mac、Chromebook）：用 Chrome 或 Edge 開啟，按網址列右邊的安裝圖示。', '從 LINE 點開的話，請先選「用預設瀏覽器開啟」，登入才會留下來。'] },
@@ -2665,6 +2688,7 @@ document.addEventListener('click', e => {
   if (t.dataset.cashsel) { const id = t.dataset.cashsel; cashOff.has(id) ? cashOff.delete(id) : cashOff.add(id); return render() }
   if (t.dataset.unsettle) return unsettle(t.dataset.unsettle);
   if (t.dataset.rsper) { [RS_F, RS_T] = t.dataset.rsper.split('-').map(Number); return render() }
+  if (t.dataset.rsreal) { RS_REAL = t.dataset.rsreal === '1'; return render() }
   if (t.dataset.gobud) { BUD_OPEN = true; const done = () => { const b = $('#budBox'); if (b) { b.open = true; b.scrollIntoView({ block: 'start', behavior: 'smooth' }) } }; if (view === 'report') return done(); go('report'); return setTimeout(done, 60) }
   if (t.dataset.move != null) return moveDialog(t.dataset.move);
   if (t.dataset.unmove) { const r = (N.wbMoves || []).find(x => x.id === t.dataset.unmove); if (!r) return; return ask('還原挪用', `<p class="hint">把${esc(r.to)}的 ${fmt(r.amount)} 元還給${esc(r.from)}？${wbLeft(r.to) < r.amount ? `還原後${esc(r.to)}會超支 ${fmt(r.amount - wbLeft(r.to))} 元。` : ''}</p>`, () => undoMove(r.id), '還原') }
