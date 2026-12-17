@@ -1,26 +1,29 @@
 :root{
-  --bg:#FAF1CF; --surface:#FFFBEB; --line:#E7DCB6;
-  --ink:#3A3632; --muted:#6B645B;
-  --accent:#55705F; --accent-ink:#FFF; --accent-soft:#E7ECE5;
-  --dir:#665A80; --dir-soft:#E3E0EA;
-  --adm:#55705F; --adm-soft:#E7ECE5;
-  --bad:#6E3F28; --bad-soft:#EBE3D2;
-  --warn:#7D5F2E; --warn-soft:#F1E7D0;
-  --gov:#4A6880; --gov-soft:#E0E7EC;
-  --btn-line:#8A7A50;
+  --bg:#F0EEE8; --surface:#FFFEFB; --line:#D9D6CD;
+  --ink:#22303C; --muted:#56626D;
+  /* accent 只給主要按鈕；選取、分頁、進度條用 mark；一般按鈕用 btn */
+  --accent:#1F5080; --accent-ink:#FFF; --accent-soft:#DCE7F0;
+  --mark:#1F5080; --mark-ink:#FFF;
+  --btn:#DCE7F0; --btn-line:#5F83A3; --btn-ink:#1F5080;
+  --dir:#5F5480; --dir-soft:#E6E2EE;
+  --adm:#3F6853; --adm-soft:#E2ECE5;
+  --bad:#8A3B2A; --bad-soft:#F3E3DD;
+  --warn:#7A5620; --warn-soft:#F1E6D0;
+  --gov:#2F5F82; --gov-soft:#DFEAF2;
   --font:-apple-system,BlinkMacSystemFont,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){:root{
-  --bg:#26241F; --surface:#312E29; --line:#4A463E;
-  --ink:#ECE7DE; --muted:#B3AC9F;
-  --accent:#A3BBA9; --accent-ink:#1F241F; --accent-soft:#37433A;
-  --dir:#BDB4D2; --dir-soft:#3A3748;
-  --adm:#A3BBA9; --adm-soft:#37433A;
-  --bad:#E3C39A; --bad-soft:#443C33;
-  --warn:#D9BC82; --warn-soft:#463B28;
-  --gov:#A9C0D1; --gov-soft:#343F49;
-  --btn-line:#8C846F;
+  --bg:#17242C; --surface:#22333D; --line:#3B4E59;
+  --ink:#EEF2F3; --muted:#ABB9C1;
+  --accent:#FFE58F; --accent-ink:#1B262C; --accent-soft:#314B58;
+  --mark:#A9CDDD; --mark-ink:#1B262C;
+  --btn:#34505D; --btn-line:#7F9CAA; --btn-ink:#F2F6F7;
+  --dir:#C9BEE4; --dir-soft:#3D3B55;
+  --adm:#A9CFB8; --adm-soft:#2E473D;
+  --bad:#F2AE9C; --bad-soft:#4A3531;
+  --warn:#EBB27C; --warn-soft:#48392A;
+  --gov:#A9CDE6; --gov-soft:#2B4557;
   color-scheme:dark;
 }}
 :root{--kai:"標楷體","DFKai-SB","BiauKaiTC","BiauKai","Kaiti TC","TW-Kai","LXGW WenKai TC",serif;--nav-pad:max(6px,env(safe-area-inset-bottom,0px));--nav-h:calc(63px + var(--nav-pad));--side:232px}
@@ -29,9 +32,9 @@
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--font)}
 button{font:inherit;color:inherit;cursor:pointer}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
 h1{font-size:26px;line-height:1.25;margin:0}
-h2{font-size:18px;line-height:1.3;margin:8px 0 0;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+h2{font-weight:800;font-size:18px;line-height:1.3;margin:8px 0 0;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 h2 small{font-size:14px;font-weight:400;color:var(--muted)}
 .date{color:var(--muted)}
 .hint{margin:0;color:var(--muted);font-size:16px}
@@ -44,13 +47,13 @@ section{display:flex;flex-direction:column;gap:8px}
 .side{display:contents}
 .content{display:flex;flex-direction:column;gap:16px;min-width:0}
 .pagehead{display:flex;flex-direction:column;gap:12px}
-.pagename{font-size:26px;line-height:1.25;margin:0}
+.pagename{font-weight:800;font-size:26px;line-height:1.25;margin:0}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 #view{display:flex;flex-direction:column;gap:16px}
 
 .tally{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
-.tally span{display:flex;flex-direction:column-reverse;align-items:center;padding:6px 2px;background:var(--surface);border:1px solid var(--line);border-radius:10px;font-size:13px;line-height:18px;color:var(--muted);white-space:nowrap}
+.tally span{display:flex;flex-direction:column-reverse;align-items:center;padding:6px 2px;background:var(--surface);border:1px solid var(--line);border-radius:12px;font-size:13px;line-height:18px;color:var(--muted);white-space:nowrap}
 .tally b{font-size:20px;line-height:26px;color:var(--ink);font-variant-numeric:tabular-nums}
 .tally .warn b{color:var(--warn)}
 .tally .bad b,.tally .bad{color:var(--bad)}
@@ -61,7 +64,7 @@ section{display:flex;flex-direction:column;gap:8px}
 .tab{-webkit-tap-highlight-color:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;min-height:56px;padding:4px 0;border:0;border-radius:12px;background:none;color:var(--muted);font-size:13px;line-height:16px;font-weight:700;white-space:nowrap}
 .tab svg{flex:none;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .tab[aria-current=page],.moretab[data-on]{background:var(--accent-soft);color:var(--ink)}
-.tab[aria-current=page] svg,.moretab[data-on] svg{color:var(--accent)}
+.tab[aria-current=page] svg,.moretab[data-on] svg{color:var(--mark)}
 .tabs.open>.tab[aria-current=page]{background:none;color:var(--muted)}
 .tabs.open>.tab[aria-current=page] svg{color:inherit}
 .tabs.open .moretab{background:var(--accent-soft);color:var(--ink)}
@@ -81,7 +84,7 @@ section{display:flex;flex-direction:column;gap:8px}
   .tabs>.tab{flex-direction:row;gap:6px;min-height:44px}
 }
 
-.list,.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.list,.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 1px 3px rgb(20 35 50/.06)}
 .card{padding:14px;display:flex;flex-direction:column;gap:12px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 12px;border-top:1px solid var(--line);min-height:60px}
 .row:first-child{border-top:0}
@@ -100,14 +103,14 @@ section{display:flex;flex-direction:column;gap:8px}
 .p-adm{background:var(--bad-soft);color:var(--bad)}
 .p-dir{background:var(--dir-soft);color:var(--dir)}
 .p-vendor{background:var(--gov-soft);color:var(--gov)}
-.p-done{background:var(--accent-soft);color:var(--accent)}
+.p-done{background:var(--accent-soft);color:var(--mark)}
 .p-todo{background:var(--warn-soft);color:var(--warn)}
 .when-bad{color:var(--bad);font-weight:700}
 .when-warn{color:var(--warn);font-weight:700}
-.empty{color:var(--muted);padding:16px;background:var(--surface);border:1px dashed var(--line);border-radius:10px}
+.empty{color:var(--muted);padding:16px;background:var(--surface);border:1px dashed var(--line);border-radius:14px}
 .status{padding:12px;border-radius:8px;background:var(--warn-soft);color:var(--warn)}
 .status.info{background:var(--gov-soft);color:var(--gov)}
-.alertbar{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:8px;background:var(--bad-soft);color:var(--bad);border:2px solid var(--bad)}
+.alertbar{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:12px;background:var(--bad-soft);color:var(--bad);border:2px solid var(--bad)}
 .alertbar>b{font-size:16px}
 .alertbar button{display:flex;gap:8px;align-items:center;justify-content:space-between;width:100%;min-height:44px;padding:4px 0;background:none;border:0;border-top:1px solid var(--line);text-align:left;color:inherit;font:inherit;font-weight:700}
 .alertbar button:first-of-type{border-top:0}
@@ -117,40 +120,40 @@ section{display:flex;flex-direction:column;gap:8px}
 .todo .title{font-size:17px;font-weight:700}
 .todo .row{min-height:72px}
 .kpibar{height:10px;background:var(--accent-soft);border-radius:999px;overflow:hidden}
-.kpibar i{display:block;height:100%;background:var(--accent);border-radius:999px}
+.kpibar i{display:block;height:100%;background:var(--mark);border-radius:999px}
 .kpibar.warn i{background:var(--warn)}
 .kpibar.bad i{background:var(--bad)}
 .num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .amount{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 
-/* 按鈕：實心底＋深一點的框（框和背景對比 3:1 以上），一眼看得出可以按；主要動作用實心綠 */
-.btn{border:1.5px solid var(--btn-line);background:var(--surface);color:var(--ink);font-weight:600;border-radius:7px;padding:8px 14px;min-height:44px}
-.btn[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--surface)}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
-.btn.danger{color:var(--bad);border-color:var(--bad);margin-right:auto}
+/* 按鈕：實心底＋深一點的框（框和背景對比 3:1 以上），一眼看得出可以按；主要動作用 accent（淺色深藍、深色鵝黃），其他按鈕用 btn 淺藍 */
+.btn{border:1.5px solid var(--btn-line);background:var(--btn);color:var(--btn-ink);font-weight:600;border-radius:11px;padding:8px 14px;min-height:44px}
+.btn[aria-pressed=true]{background:var(--mark);border-color:var(--mark);color:var(--mark-ink)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700;min-height:48px;font-size:17px}
+.btn.danger{background:var(--surface);color:var(--bad);border-color:var(--bad);margin-right:auto}
 .btn:disabled,.btn[aria-disabled=true]{background:var(--line);border:1px dashed var(--muted);color:var(--muted);cursor:default}
 .btn:active{background:var(--accent-soft)}
 .btn.primary:active{filter:brightness(.9)}
-@media (hover:hover){.btn:not(.primary):not(.danger):not(:disabled):hover{background:var(--accent-soft)}}
+@media (hover:hover){.btn:not(.primary):not(.danger):not(:disabled):not([aria-disabled=true]):not([aria-pressed=true]):hover{background:var(--accent-soft)}}
 .actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .actions.start{justify-content:flex-start}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:8px 18px;min-height:44px}
-.chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+.chip[aria-pressed=true]{background:var(--mark);border-color:var(--mark);color:var(--mark-ink);font-weight:700}
 .add{position:fixed;z-index:4;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(var(--nav-h) + 12px);background:var(--accent);color:var(--accent-ink);border:0;border-radius:999px;padding:12px 20px;font-weight:700;box-shadow:0 2px 8px rgb(0 0 0/.25);min-height:48px}
-.edit{flex:none;background:var(--surface);border:1.5px solid var(--btn-line);border-radius:7px;padding:4px 10px;min-height:44px;min-width:56px;font-size:15px;font-weight:600;color:var(--ink)}
+.edit{flex:none;background:var(--btn);border:1.5px solid var(--btn-line);border-radius:10px;padding:4px 10px;min-height:44px;min-width:56px;font-size:15px;font-weight:600;color:var(--btn-ink)}
 .edit.now{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .p-rcv{background:var(--gov-soft);color:var(--gov)}
-.back{align-self:flex-start;background:none;border:0;padding:8px 0;min-height:44px;color:var(--accent);font-weight:700}
+.back{align-self:flex-start;background:none;border:0;padding:8px 0;min-height:44px;color:var(--mark);font-weight:700}
 .tick{display:flex;flex-direction:column;align-items:center;gap:1px;background:none;border:0;padding:0;font-size:13px;color:var(--muted);min-width:44px;flex:none}
-.tick i{width:32px;height:32px;border:2px solid var(--accent);border-radius:7px;display:grid;place-items:center;font:700 20px/1 var(--font);color:transparent;font-style:normal}
-.tick[aria-checked=true] i{background:var(--accent);color:var(--accent-ink)}
+.tick i{width:32px;height:32px;border:2px solid var(--mark);border-radius:7px;display:grid;place-items:center;font:700 20px/1 var(--font);color:transparent;font-style:normal}
+.tick[aria-checked=true] i{background:var(--mark);color:var(--mark-ink)}
 
 .mergebar{position:fixed;z-index:6;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));bottom:calc(var(--nav-h) + 10px);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:0 2px 12px rgb(0 0 0/.18);display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;max-width:696px;margin:0 auto}
 .mergebar .main{flex:1 1 180px}
 .mergebar .why{font-size:14px;color:var(--bad);font-weight:700}
 
-.tablewrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.tablewrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:14px}
 table{border-collapse:collapse;width:100%;font-size:15px}
 th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
 th{font-size:13px;color:var(--muted);font-weight:700;white-space:nowrap;background:var(--surface)}
@@ -183,7 +186,7 @@ textarea{min-height:72px;resize:vertical}
 .bigopts{display:flex;flex-direction:column;gap:10px}
 .bigopt{min-height:64px;padding:12px 16px;border:2px solid var(--line);border-radius:10px;background:var(--surface);font-size:18px;font-weight:700;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:8px}
 .bigopt small{font-size:14px;font-weight:400;color:var(--muted)}
-.bigopt[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}
+.bigopt[aria-pressed=true]{border-color:var(--mark);background:var(--accent-soft)}
 .wiz{display:flex;flex-direction:column;gap:14px}
 .wiz h2{font-size:22px;line-height:1.35}
 .wiztop{display:flex;justify-content:space-between;align-items:center;min-height:44px;gap:8px}
@@ -192,14 +195,14 @@ textarea{min-height:72px;resize:vertical}
 .daygrid button{min-height:48px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
 .catgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .catgrid button{min-height:52px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:16px;font-weight:700;text-align:left}
-.daygrid button[aria-pressed=true],.catgrid button[aria-pressed=true]{border:2px solid var(--accent);background:var(--accent-soft)}
+.daygrid button[aria-pressed=true],.catgrid button[aria-pressed=true]{border:2px solid var(--mark);background:var(--accent-soft)}
 .wiz input{font-size:18px;min-height:52px}
 .err{margin:0;color:var(--bad);font-weight:700;font-size:15px}
 .invalid{border:2px solid var(--bad)!important}
 .sumlist{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;font-size:18px;margin:0;padding:14px;background:var(--bg);border-radius:10px}
 .sumlist dt{color:var(--muted)}
 .sumlist dd{margin:0;font-weight:700;overflow-wrap:anywhere}
-.donecheck{width:64px;height:64px;margin:4px auto 0;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-size:36px;font-weight:700}
+.donecheck{width:64px;height:64px;margin:4px auto 0;border-radius:50%;background:var(--mark);color:var(--mark-ink);display:grid;place-items:center;font-size:36px;font-weight:700}
 
 /* A4 預覽：一頁一張，可滑動 */
 .pvgrid{display:grid;gap:12px}
@@ -215,7 +218,7 @@ textarea{min-height:72px;resize:vertical}
 .pickbox summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700}
 .pickrow{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line);min-height:56px}
 .pickrow .check{flex:1;font-weight:400;font-size:15px}
-.pickrow[data-cur] .check{color:var(--accent);font-weight:700}
+.pickrow[data-cur] .check{color:var(--mark);font-weight:700}
 .pickscroll{max-height:52vh;overflow-y:auto}
 
 /* 紙本內容 */
@@ -297,19 +300,16 @@ input[type=date]{font:16px var(--font);padding:8px;border:1px solid var(--line);
 .paylist .payamt{flex:0 0 auto;font-size:13px;color:var(--muted);gap:2px}
 .paylist .payamt input{width:120px;text-align:right}
 #app{padding-bottom:calc(var(--nav-h) + 96px + var(--mb,0px))}
+/* 手機、平板的首頁：「新增發票」整條放在標題下面，不浮在內容上；發票頁要一直往下捲，維持浮在右下角 */
+@media not all and (min-width:1000px){
+  #app[data-view=home]{padding-bottom:calc(var(--nav-h) + 24px)}
+  #app[data-view=home] .add{position:static;width:100%;min-height:56px;border-radius:14px;font-size:18px;box-shadow:none}
+}
 @media (min-width:1000px){#app{padding-bottom:var(--mb,0px)}}
 .copyright{font-size:13px;color:var(--muted);margin:0}
 .ptitle{display:flex;align-items:center;gap:8px;min-height:44px}
 .ptitle .pagename{flex:1}
-.qhelp{flex:none;margin-left:auto;font-size:15px;color:var(--accent);font-weight:700}
-@media not all and (min-width:1000px){#app[data-view=home] .ptitle .pagename{display:none}}
-.helpsec{scroll-margin-top:12px}
-.helpbody{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-start}
-.helpshot{width:min(240px,100%);height:auto;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
-.helpsteps{flex:1 1 260px;margin:0;padding-left:22px;display:flex;flex-direction:column;gap:8px;font-size:16px}
-.ptitle{display:flex;align-items:center;gap:8px;min-height:44px}
-.ptitle .pagename{flex:1}
-.qhelp{flex:none;margin-left:auto;font-size:15px;color:var(--accent);font-weight:700}
+.qhelp{flex:none;margin-left:auto;font-size:15px;color:var(--mark);font-weight:700}
 @media not all and (min-width:1000px){#app[data-view=home] .ptitle .pagename{display:none}}
 .helpsec{scroll-margin-top:12px}
 .helpbody{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-start}
@@ -334,6 +334,7 @@ input[type=date]{font:16px var(--font);padding:8px;border:1px solid var(--line);
 .anbox{border-collapse:collapse;margin-top:10px;font-size:13px;color:#000;background:#fff}
 .anbox th,.anbox td{border:1px solid #9a9a9a;padding:3px 10px;text-align:left;font-weight:400;color:#000}
 .anwrap{background:#fff;padding:0}
+.anwrap th{background:#FFFBEB}          /* 報表照紙本固定淺底黑字；沒指定的話，深色模式會套到深色底，黑字看不見 */
 .anwrap .antable{min-width:1200px}
 .anwrap .anbox{margin:10px}
 .anprint .antitle{text-align:center;font-size:15px;line-height:1.5;margin-bottom:6px}
@@ -379,9 +380,10 @@ input[type=date]{font:16px var(--font);padding:8px;border:1px solid var(--line);
 
 /* 右上角「下一張憑證」 */
 .ptitle{flex-wrap:wrap}
-.nextno{flex:none;margin-left:auto;min-height:44px;padding:0 12px;border:1.5px solid var(--btn-line);border-radius:999px;background:var(--surface);color:var(--muted);font:inherit;font-size:14px;cursor:pointer}
+.nextno{flex:none;margin-left:auto;min-height:44px;padding:0 12px;border:1.5px solid var(--btn-line);border-radius:999px;background:var(--btn);color:var(--btn-ink);font:inherit;font-size:14px;cursor:pointer}
 .nextno b{color:var(--ink);font-size:15px;margin-left:2px}
-.nextno:not([hidden])+.qhelp{margin-left:0}
+/* 標題列放不下時「這頁怎麼用」換到下一行，用 .qhelp 的 margin-left:auto 靠右對齊 */
+#app[data-view=home] .nextno:not([hidden])+.qhelp{margin-left:0}   /* 首頁沒有頁名，兩個按鈕靠在一起 */
 @media (max-width:400px){.nx-long{display:none}.nextno{padding:0 10px}.qhelp{font-size:14px}}
 .ptitle .pagename{white-space:nowrap}
 .grplab{margin:14px 4px 6px;font-size:15px;font-weight:700;color:var(--muted)}
