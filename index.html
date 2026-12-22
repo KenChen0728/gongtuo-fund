@@ -156,12 +156,16 @@
     <h2 id="kTitle"></h2>
     <p class="hint" id="kInfo" style="font-size:15px"></p>
     <details class="pickbox" id="kBasic">
-      <summary>基本資料（座號、姓名、生日）</summary>
+      <summary>基本資料（姓名、生日、入托日期）</summary>
       <div class="three">
         <label>座號<input type="number" id="kSeat" inputmode="numeric" min="1"></label>
         <label style="grid-column:span 2">姓名<input type="text" id="kName"></label>
       </div>
-      <label>生日<input type="date" id="kBirth" max="9999-12-31"></label>
+      <div class="two">
+        <label>生日<input type="date" id="kBirth" max="9999-12-31"></label>
+        <label>入托日期<input type="date" id="kStart" max="9999-12-31"></label>
+      </div>
+      <p class="hint" id="kStartNote" style="font-size:14px;margin:0"></p>
     </details>
     <div id="kFeeBox" style="display:flex;flex-direction:column;gap:12px">
       <div class="two">

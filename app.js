@@ -2,7 +2,7 @@ import { createFirebaseStore, createDemoStore } from './data.js';
 import { colName } from './xlsx.js';
 import { sampleData } from './sample.js';
 
-const VERSION = '2026.12.17.2';
+const VERSION = '2026.12.22.1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
@@ -111,12 +111,17 @@ function nextNo(y = CY, m = CM, extra = []) {
 function sortPetty(list) { const key = x => x.voucher ? '0' + x.voucher : '1'; return list.slice().sort((a, b) => key(a).localeCompare(key(b)) || a.ym - b.ym || a.d - b.d); }
 const monthDoc = (y, m) => S().months[ymKey(y, m)] || {};
 const activeKids = () => S().kids.filter(k => k.active !== false && !k.deleted).sort((a, b) => a.seat - b.seat);
+/* 入托日期（12/22）：還沒入托的月份不列進名單，月費、報表、簽收單都不算；沒填的照舊每個月都在。已經印過收據的照樣列 */
+const startYM = k => k && k.start ? ymNum(+k.start.slice(0, 4) - 1911, +k.start.slice(5, 7)) : 0;
+const startMD = k => `${+k.start.slice(5, 7)}/${+k.start.slice(8, 10)}`;
+const kidHome = (k, y, m) => startYM(k) > ymNum(y, m) ? { y: Math.floor(startYM(k) / 100), m: startYM(k) % 100 } : { y, m };   // 資料要記在哪個月
 function monthKids(y, m) {
-  const doc = monthDoc(y, m), ids = Object.keys(doc.fees || {});
-  const byId = id => S().kids.find(k => k.id === id && !k.deleted);
-  if (ymNum(y, m) >= CYM) { const a = activeKids(); const extra = ids.map(byId).filter(k => k && !a.includes(k)); return [...a, ...extra].sort((a, b) => a.seat - b.seat); }
-  return ids.map(byId).filter(Boolean).sort((a, b) => a.seat - b.seat);
+  const doc = monthDoc(y, m), ids = Object.keys(doc.fees || {}), ym = ymNum(y, m);
+  const byId = id => S().kids.find(k => k.id === id && !k.deleted), inMonth = k => startYM(k) <= ym || (doc.rcptNos || {})[k.id];
+  if (ym >= CYM) { const a = activeKids(); const extra = ids.map(byId).filter(k => k && !a.includes(k)); return [...a, ...extra].filter(inMonth).sort((a, b) => a.seat - b.seat); }
+  return ids.map(byId).filter(Boolean).filter(inMonth).sort((a, b) => a.seat - b.seat);
 }
+const laterKids = (y, m) => activeKids().filter(k => startYM(k) > ymNum(y, m));
 
 /* ===== 計算 ===== */
 // 餐點費的月齡以每月 1 號為準：到 1 號已滿幾個月（1 號生日當天算滿）
@@ -628,9 +633,10 @@ function fee() {
     if (f.days !== '' && f.days != null) ex.push(`上課 ${f.days} 天`);
     ex.push(`月費 ${fmt(c.fee)}${c.ovFee ? '（手改）' : ''}`); ex.push(c.meal || c.ovMeal ? `餐點費 ${fmt(c.meal)}${c.ovMeal ? '（手改）' : ''}` : '未滿 6 個月不收餐點費');
     if (+f.late) ex.push(`延托 ${fmt(f.late)}${f.lateNote ? `（${esc(f.lateNote)}）` : ''}`); if (+f.ins) ex.push(`保險 ${fmt(f.ins)}`);
-    const own = (d.kidDates || {})[k.id] && kidRcptDate(y, m, k.id), dup = kidDup(k, kids);
-    return `<div class="row">${fpTick('k:' + k.id, k.name)}<div class="main"><div class="title">${k.seat}. ${esc(k.name)}${k.active === false ? ' <span class="pill p-todo">已離開</span>' : ''}</div><div class="meta">${dup ? `<span class="when-warn">${normName(dup.name) === normName(k.name) ? '名單裡有同名的' : '座號重複'}</span>` : ''}<span>收據 ${rcptNo(nos[i])}</span><span class="${own ? 'when-warn' : ''}">日期 ${md(own || kidRcptDate(y, m, k.id))}${own ? '（自己改的）' : ''}</span>${(d.rcptNos || {})[k.id] ? '<span class="pill p-done">已印</span>' : ''}${ex.map(e => `<span>${e}</span>`).join('')}${+f.refund ? `<span class="when-bad">退費 ${fmt(f.refund)}${f.refundNote ? `（${esc(f.refundNote)}）` : ''}</span>` : ''}</div></div><span class="amount">${fmt(c.total)}</span><div class="acts"><button type="button" class="edit" data-kid="${k.id}">修改</button><button type="button" class="edit" data-rcpt1="${k.id}">印這張</button>${dup ? `<button type="button" class="edit" data-delkid="${k.id}">刪除</button>` : ''}</div></div>`
+    const own = (d.kidDates || {})[k.id] && kidRcptDate(y, m, k.id), dup = kidDup(k, kids), mid = startYM(k) === ymNum(y, m) && +k.start.slice(8, 10) > 1;
+    return `<div class="row">${fpTick('k:' + k.id, k.name)}<div class="main"><div class="title">${k.seat}. ${esc(k.name)}${k.active === false ? ' <span class="pill p-todo">已離開</span>' : ''}</div><div class="meta">${mid ? `<span class="${f.days === '' || f.days == null ? 'when-warn' : ''}">${startMD(k)} 入托${f.days === '' || f.days == null ? '，請按「修改」填上課天數' : ''}</span>` : ''}${dup ? `<span class="when-warn">${normName(dup.name) === normName(k.name) ? '名單裡有同名的' : '座號重複'}</span>` : ''}<span>收據 ${rcptNo(nos[i])}</span><span class="${own ? 'when-warn' : ''}">日期 ${md(own || kidRcptDate(y, m, k.id))}${own ? '（自己改的）' : ''}</span>${(d.rcptNos || {})[k.id] ? '<span class="pill p-done">已印</span>' : ''}${ex.map(e => `<span>${e}</span>`).join('')}${+f.refund ? `<span class="when-bad">退費 ${fmt(f.refund)}${f.refundNote ? `（${esc(f.refundNote)}）` : ''}</span>` : ''}</div></div><span class="amount">${fmt(c.total)}</span><div class="acts"><button type="button" class="edit" data-kid="${k.id}">修改</button><button type="button" class="edit" data-rcpt1="${k.id}">印這張</button>${dup ? `<button type="button" class="edit" data-delkid="${k.id}">刪除</button>` : ''}</div></div>`
   }).join('')}</div>` : `<div class="empty">${ymNum(y, m) >= CYM ? '還沒有幼兒名單。按「＋ 新增幼兒」，輸入座號、姓名和生日。' : '這個月沒有月費紀錄。'}</div>`}
+  ${laterKids(y, m).length ? `<section><h2>還沒入托<small>入托那個月才會出現在名單、開始算月費</small></h2><div class="list">${laterKids(y, m).map(k => `<div class="row"><div class="main"><div class="title">${k.seat}. ${esc(k.name)}</div><div class="meta"><span>${+k.start.slice(0, 4) - 1911} 年 ${startMD(k)} 入托</span></div></div><div class="acts"><button type="button" class="edit" data-kid="${k.id}">修改</button></div></div>`).join('')}</div></section>` : ''}
   ${xrSection(y, m, d)}
   <section><h2>備註<small>自動編號，列在月費表下方</small></h2>
    <div class="list">${monthNotes(d).map((n, i) => { const k = S().kids.find(x => x.id === n.kid); return `<div class="row"><div class="main"><div class="title">${i + 1}. ${esc(k ? k.name : '')} ${esc(n.text)}</div>${n.textPrinted != null && n.textPrinted !== n.text ? '<div class="meta"><span class="when-warn">收據印後改過備註，要重印這位的收據才會更新</span></div>' : ''}</div><div class="acts"><button type="button" class="edit" data-editnote="${esc(n.key)}">修改</button><button type="button" class="edit" data-delnote="${esc(n.key)}">刪除</button></div></div>` }).join('') || '<div class="row"><div class="main meta">還沒有備註。</div></div>'}</div>
@@ -1292,7 +1298,7 @@ const HELP = [
   { id: 'print', t: '列印憑證', shot: 'print', steps: ['到「更多 → 憑證與列印」，按「列印憑證」。', '還沒印的會先勾好；要補印的，在「要印哪幾張」清單自己勾起來。', '先印第 1 批委辦費（一般紙），再印第 2 批其他經費來源（色紙），畫面會說要放幾張色紙。', '可以左右滑動或按「上一張／下一張」看每一張。電腦和平板的預覽上方有「－ ＋」可以放大縮小，按「符合視窗」回到原本大小（手機不顯示，避免誤觸）。', '這個月有在系統之外先做過憑證（手寫、Excel）：按「設定起始編號」填已經用到第幾號，系統從下一號接著編。頁面右上角的「下一張憑證」隨時顯示下一張的編號。', '印出後才發現發票金額錯了：按那張憑證的「修改」，選要改的發票，改好後憑證金額、結報清單和年度報表會一起更新，編號不變。紙本手改就好，不一定要重印。', '憑證做好後還要補備註（例如「11/20 園務會議，誤餐費」）：按那張憑證的「備註」修改，不用取消重做。已經印過的，改了要重印才會出現在紙上，也可以直接手寫。', '按「匯出業務費明細（Excel）」，下載照協會格式的全年業務費經費明細：每張憑證一列，金額放在對應的欄（委辦業務費各細項、兒童團體保險、營運收入支應、餐點費、提升托育品質、行管費），上面有預算和黃色的剩餘。營運收入支應、餐點費這幾欄的預算系統沒有，匯出後自己填。'] },
   { id: 'cash', t: '零用金結算', shot: 'cash', steps: ['每月兩次，到「更多 → 零用金結算」。', '清單列主任代墊的發票，還有生日禮金、考核獎金（主任代墊），照憑證編號排列，會計可以拿著憑證依序對帳。', '預設全部勾選；這次只要結算其中幾張，把其他的勾勾拿掉，沒勾的會留到下一次。', '按「結算到今天」。還有發票沒做憑證、憑證沒印的，會先提醒你。', '結算過的清單在下方「已結算」，可以再列印；結算後才發現問題，按「退回」，發票回到本期改好再重新結算。'] },
   { id: 'staff', t: '人事費', shot: 'staff', steps: ['薪資清冊做好後，到「更多 → 人事費」。', '每位員工填這個月的「薪資總額」，經費來源預設委辦費-人事費。', '委辦人事費不夠時，按那位員工的「拆單」：下面會多兩行，① 填委辦費-人事費付多少，② 營運收入支應-人事費自動算（總額減委辦）。按「儲存本月人事費」時，營運那份會另外建一張「薪資(2)」憑證。', '按「儲存本月人事費」。員工的生日月份在「設定 → 員工名單」填好，生日那個月儲存人事費時會自動建立生日禮金（預設 500 元），首頁也會提醒。', '生日禮金、考核獎金和外聘督導費的憑證要附領款收據：建立後人事費頁最上面會列出「還沒填寫列印」的，按綠色的「列印＋領據」先填領款收據（日期、姓名、服務單位等；地址和身分證字號可以留空給領款人手寫，填了也不會存起來），印成上面粘存單、下面領款收據。', '考核獎金：打開「考核獎金（一次填所有員工）」，選期別，每位員工選等第（優等 5,000、甲等 3,000 會自動帶入，可改），按「建立考核獎金憑證」。', '12 月會多一區「年度年終獎金」，每位員工直接填金額，按「建立年終獎金憑證」一次做好。代班薪資和其他月份的生日禮金、年終獎金在下方「其他人事支出」新增。', '按「匯出人事費明細（Excel）」，下載照協會格式的全年人事費經費明細：每月薪資、薪資(2)、生日禮金、考核獎金、年終獎金每張一列，上面有委辦人事費預算、已用幾 %、剩餘。系統啟用前已用、從 Excel 補登的月份各一列合計（灰底）。看哪一年就匯出哪一年，要匯出去年的，先把月份切到去年。', '116 年起按「＋ 代班薪資」會記委辦費-業務費（項目「臨時/代理人員工資」），各間要在 116 年的預算裡加這一項；委辦業務費不夠時和其他業務費一樣自動挪用、拆單。115 年的照舊記人事費。'] },
-  { id: 'fee', t: '月費與收據', shot: 'fee', steps: ['新增錯或重複的幼兒，按「修改」再按「刪除」，30 天內可以在垃圾桶救回；印過收據的也能刪，那個號碼會作廢、不再使用，紙本請註明作廢；孩子畢業、離開請按「畢業／離開」。', '名單沿用上個月，月費和餐點費依上課天數和生日自動算。餐點費看孩子到當月 1 號滿幾個月：未滿 6 個月不收、未滿 1 歲 300 元、滿 1 歲 600 元。', '有延托、保險、退費的孩子，按「修改」填寫；退費填負數。延托日期、退費原因（選填）會印在家長簽收單的金額後面。備註會列在月費表下方，也會印在那位孩子的收據摘要裡；打錯了按那則備註的「修改」，收據已經印過的，改完要重印那一張。月費、餐點費預設系統算，要改金額就在「修改」裡的「月費」「餐點費」欄填數字，清空就回到系統算的。', '按「家長簽收單」印這個月給家長簽名的學費明細，一頁 10 位（2 欄 × 5 列）。按「匯出月費 Excel」下載全年的月費表：1～12 月左右排開，每個月有編碼（收據號碼）、座號、姓名、月費、餐費、保險費、延托費、退費、總計、合計和備註，每記一個月就多一個月。', '按「列印收據」，每位孩子一頁三聯。收據號碼在列印時確定，印過的不會再變；每年 1 月從 001 號重新開始。', '收據日期在頁面最上面，預設每月 15 號（遇週末順延），每個月可以自己改；預設幾號在「設定 → 收據」改，優化比、契約價金也可以設不同的預設日。', '每位孩子那一列都寫收據號碼和日期；只印一張就按那一列的「印這張」。', '要一次印好幾張，或改好幾張的日期：按「勾選多張（改日期／一起印）」，勾選後在畫面最下方按「列印勾選的」，或選日期按「套用日期」（只改勾選的，沒勾的維持原日期）。', '頁面下方「請款收據」：1、4、7、10 月會出現優化比（繳款人預設屏東縣政府；1 月是前一年第四期），1、2、7、10 月會出現契約價金（繳款人預設協會）。按「填寫」確認金額、貼上摘要，再按「列印」。其他要開的收據按「＋ 其他收據」。'] },
+  { id: 'fee', t: '月費與收據', shot: 'fee', steps: ['新增幼兒時填「入托日期」：下個月才入托的，這個月不會列進名單、不算月費，先列在下方「還沒入托」；月中入托的，請填上課天數。', '新增錯或重複的幼兒，按「修改」再按「刪除」，30 天內可以在垃圾桶救回；印過收據的也能刪，那個號碼會作廢、不再使用，紙本請註明作廢；孩子畢業、離開請按「畢業／離開」。', '名單沿用上個月，月費和餐點費依上課天數和生日自動算。餐點費看孩子到當月 1 號滿幾個月：未滿 6 個月不收、未滿 1 歲 300 元、滿 1 歲 600 元。', '有延托、保險、退費的孩子，按「修改」填寫；退費填負數。延托日期、退費原因（選填）會印在家長簽收單的金額後面。備註會列在月費表下方，也會印在那位孩子的收據摘要裡；打錯了按那則備註的「修改」，收據已經印過的，改完要重印那一張。月費、餐點費預設系統算，要改金額就在「修改」裡的「月費」「餐點費」欄填數字，清空就回到系統算的。', '按「家長簽收單」印這個月給家長簽名的學費明細，一頁 10 位（2 欄 × 5 列）。按「匯出月費 Excel」下載全年的月費表：1～12 月左右排開，每個月有編碼（收據號碼）、座號、姓名、月費、餐費、保險費、延托費、退費、總計、合計和備註，每記一個月就多一個月。', '按「列印收據」，每位孩子一頁三聯。收據號碼在列印時確定，印過的不會再變；每年 1 月從 001 號重新開始。', '收據日期在頁面最上面，預設每月 15 號（遇週末順延），每個月可以自己改；預設幾號在「設定 → 收據」改，優化比、契約價金也可以設不同的預設日。', '每位孩子那一列都寫收據號碼和日期；只印一張就按那一列的「印這張」。', '要一次印好幾張，或改好幾張的日期：按「勾選多張（改日期／一起印）」，勾選後在畫面最下方按「列印勾選的」，或選日期按「套用日期」（只改勾選的，沒勾的維持原日期）。', '頁面下方「請款收據」：1、4、7、10 月會出現優化比（繳款人預設屏東縣政府；1 月是前一年第四期），1、2、7、10 月會出現契約價金（繳款人預設協會）。按「填寫」確認金額、貼上摘要，再按「列印」。其他要開的收據按「＋ 其他收據」。'] },
   { id: 'report', t: '報表', shot: 'report', steps: ['「年度經費報表」照每月報表的格式，自動算每月收入、支出、損益，和委辦費、行管費用了幾 %。', '優化比、提升托育品質、縣府補助款到帳時，按「＋ 新增撥款收入」；補助款要選期別（第一期、第二期⋯），每一期各一列。', '按「列印（A4 橫式）」印一頁；按「匯出 Excel」下載和原本格式一樣的 Excel（標楷體、顏色、公式），有三個分頁：每月報表、人事費明細、業務費明細。', '交成果報告、核銷資料時，按右上角「成果報告與核銷報表」，先選月份（例如 1–6 月），常交的期間可以「存成常用」。下面會一次產出三樣：收支表（按「複製表格」貼到 Word，或下載 Word 檔）、經費支出摘要（列印）、那段期間的經費明細 Excel。', '選 1–12 月時，收入和盈餘有兩種算法：「給縣府（年度經費）」的補助款用年度契約金額，優化比寫滿今年四期，附件不含每月報表；「實際盈餘（實際入帳）」用今年實際收到、實際花掉的金額，和年度經費報表的年盈餘相同，自己看的，下面會寫兩種差多少、差在哪裡。', '給縣府的優化比只算今年的：1–3 月入帳的是前一年第四期，不列。兒童團體保險、提升托育品質是代收代辦，選 1–12 月時會比對收付；從 Excel 補登的月份要另外填家長繳的保險費合計。', '委辦業務費有項目快用完或超支時，報表頁會列出「不夠用的項目」，按「補足」選要從哪一項轉出、金額，業務費總額不變；挪用紀錄可以還原。', '合併成憑證時委辦業務費不夠：只剩一個項目還有錢時，系統自動把那項的錢挪過來、不夠的部分拆給營運收入支應-業務費；每一項都沒錢時，整張改由營運收入支應付；兩項以上各剩一點時，要自己挪錢或選拆單。', '系統啟用前的月份，按「從 Excel 補登」選原本的經費明細檔，核對數字後按「補登」。補登的金額打錯了，按「修改補登金額」選月份直接改，不用重新匯入。補登之後才在系統新增的憑證、撥款收入會自動加上去；Excel 那個月沒有月費的，用系統算的月費。Excel 裡系統沒有固定位置的列（例如開辦費）可以勾選匯入成「其他經費來源」，列在報表最下方，連年度預算一起帶入；已經補登過的話，選「只加入勾選的其他經費來源」，原本的數字不會動。要交縣府時按「成果報告與核銷報表」。'] },
   { id: 'trash', t: '刪錯了怎麼辦', shot: 'trash', steps: ['刪除的發票、取消的憑證會在「更多 → 垃圾桶」放 30 天。', '按「救回」就回到原本的地方，任何一台裝置都能救。', '剛刪掉時，畫面下方的提示也有「復原」可以按。', '憑證做錯想沿用同一個編號：先取消憑證，再到垃圾桶按「永久刪除」，下一張新做的憑證就會用這個編號。'] },
   { id: 'backup', t: '備份與還原', shot: 'backup', steps: ['建議每個月到「更多 → 設定 → 備份」按「下載備份」，存到電腦。', '萬一資料被改錯，按「從備份還原」，選那個備份檔。', '還原前會先自動下載一份目前的資料，還原錯了還能再還原回來。', '備份之後才新增的資料不會被刪掉。', '管理者每月 25 號起會看到提醒，到「設定 → 備份」按「一次下載四間」，會下載四間的每月報表（Excel）和備份（還原用）兩個檔案。還原時選這個四間的備份檔也可以，會自動取出目前這間。', '協會出納要四間的月費：管理者到「設定 → 備份」按「四間的月費（Excel）」，或在月費頁按「管理者：四間月費 Excel」（匯出月費頁正在看的那一年）。一個檔案、一間一張工作表，1～12 月左右排開。'] },
@@ -2224,7 +2230,7 @@ const bonusData = (y, name, a) => ({ payee: name, src: '營運收入支應-年�
 let kidId = null;
 function kidFields() { const ov = id => $(id).value === '' ? '' : +$(id).value; return { feeOv: ov('#kFeeOv'), mealOv: ov('#kMealOv'), days: $('#kDays').value === '' ? '' : +$('#kDays').value, late: $('#kLate').value === '' ? '' : +$('#kLate').value, ins: $('#kIns').value === '' ? '' : +$('#kIns').value, refund: $('#kRefund').value === '' ? '' : +$('#kRefund').value, lateNote: $('#kLateNote').value.trim(), refundNote: $('#kRefundNote').value.trim() } }
 function kidSync() {
-  const { y, m } = SEL_M.fee;
+  const { y, m } = kidHome({ start: $('#kStart').value }, SEL_M.fee.y, SEL_M.fee.m);
   const k = { birth: $('#kBirth').value };
   const f = kidFields(), c = kidCalc(k, f, y, m);
   $('#kCalc').textContent = `月費 ${fmt(c.fee)}＋餐點費 ${fmt(c.meal)}${+f.late ? `＋延托 ${fmt(f.late)}` : ''}${+f.ins ? `＋保險 ${fmt(f.ins)}` : ''}${+f.refund ? `－退費 ${fmt(-f.refund)}` : ''}`;
@@ -2232,25 +2238,27 @@ function kidSync() {
   $('#kFeeOv').placeholder = `系統算 ${fmt(c.autoFee)}`; $('#kMealOv').placeholder = `系統算 ${fmt(c.autoMeal)}`;
   $('#kOvNote').hidden = !(c.ovFee || c.ovMeal);
   if (k.birth) $('#kInfo').textContent = mealInfo(c, y, m);
+  const s = $('#kStart').value, sk = { start: s }, ym = ymNum(SEL_M.fee.y, SEL_M.fee.m), cm = SEL_M.fee.m;
+  $('#kStartNote').textContent = !s ? '沒填的話，每個月都會列在名單。' : startYM(sk) > ym ? `${cm} 月不列、不算月費，${+s.slice(5, 7)} 月起才出現在名單。` : startYM(sk) === ym && +s.slice(8, 10) > 1 ? `${cm} 月中才入托，月費請在下面「上課天數」填實際天數。` : `${cm} 月照常列在名單。`;
 }
 const mealInfo = (c, y, m) => `${y} 年 ${m} 月・到 ${m}/1 滿 ${Math.max(0, c.am)} 個月，${c.am < 6 ? '未滿 6 個月不收餐點費' : c.am < 12 ? '餐點費 300 元' : '餐點費 600 元'}`;
 function openKid(id) {
-  const { y, m } = SEL_M.fee; kidId = id;
-  const k = id ? S().kids.find(x => x.id === id) : null, f = id ? ((monthDoc(y, m).fees || {})[id] || {}) : {};
+  const k0 = id ? S().kids.find(x => x.id === id) : null, { y, m } = kidHome(k0, SEL_M.fee.y, SEL_M.fee.m); kidId = id;
+  const k = k0, f = id ? ((monthDoc(y, m).fees || {})[id] || {}) : {};
   const nextSeat = Math.max(0, ...activeKids().map(x => +x.seat || 0)) + 1;
   $('#kTitle').textContent = k ? `${k.seat}. ${k.name}` : '新增幼兒';
   const c = k ? kidCalc(k, f, y, m) : null;
   $('#kInfo').textContent = k ? mealInfo(c, y, m) : '填座號、姓名和生日，月費和餐點費會自動算。';
   $('#kBasic').open = !k;
-  $('#kSeat').value = k ? k.seat : nextSeat; $('#kName').value = k ? k.name : ''; $('#kBirth').value = k ? k.birth || '' : '';
+  $('#kSeat').value = k ? k.seat : nextSeat; $('#kName').value = k ? k.name : ''; $('#kBirth').value = k ? k.birth || '' : ''; $('#kStart').value = k ? k.start || '' : `${SEL_M.fee.y + 1911}-${String(SEL_M.fee.m).padStart(2, '0')}-01`;
   $('#kFeeOv').value = f.feeOv ?? ''; $('#kMealOv').value = f.mealOv ?? ''; $('#kDays').value = f.days ?? ''; $('#kLate').value = f.late ?? ''; $('#kIns').value = f.ins ?? ''; $('#kRefund').value = f.refund ?? ''; $('#kLateNote').value = f.lateNote || ''; $('#kRefundNote').value = f.refundNote || ''; $('#kNote').value = '';
   $('#kLeave').hidden = !k || k.active === false; $('#kRcpt').hidden = !k; $('#kDel').hidden = !k;
   kidSync(); $('#dlgKid').showModal();
 }
-['kDays', 'kLate', 'kIns', 'kRefund', 'kBirth', 'kFeeOv', 'kMealOv'].forEach(id => $('#' + id).addEventListener('input', kidSync));
+['kDays', 'kLate', 'kIns', 'kRefund', 'kBirth', 'kStart', 'kFeeOv', 'kMealOv'].forEach(id => $('#' + id).addEventListener('input', kidSync));
 $('#fKid').addEventListener('submit', e => {
-  const { y, m } = SEL_M.fee;
-  const name = $('#kName').value.trim(), seat = +$('#kSeat').value, birth = $('#kBirth').value, f = kidFields();
+  const name = $('#kName').value.trim(), seat = +$('#kSeat').value, birth = $('#kBirth').value, start = $('#kStart').value, f = kidFields();
+  const { y, m } = kidHome({ start }, SEL_M.fee.y, SEL_M.fee.m);          // 還沒入托的，資料記在入托那個月
   let msg = '';
   if (!name) msg = '請填姓名。'; else if (!(seat > 0)) msg = '請填座號。'; else if (!birth) msg = '請填生日，餐點費要依生日計算。'; else if (+f.refund > 0) msg = '退費請填負數，例如 -800。';
   if (msg) { e.preventDefault(); $('#kBasic').open = true; toast(msg); return }
@@ -2258,13 +2266,13 @@ $('#fKid').addEventListener('submit', e => {
   const was = kidId && S().kids.find(x => x.id === kidId), moved = !was || normName(was.name) !== normName(name) || +was.seat !== seat;
   const same = moved && kidDup({ id: kidId, name, seat }, activeKids()), save = () => {
   const id = kidId || store.newId('kids');
-  const ops = [{ c: 'kids', id, data: { seat, name, birth, active: true } }];
+  const ops = [{ c: 'kids', id, data: { seat, name, birth, start, active: true } }];
   const note = $('#kNote').value.trim(), d = monthDoc(y, m);
   const patch = { y, m, fees: { [id]: f } };
   if (note) patch.noteMap = { ['n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)]: { kid: id, text: note, at: Date.now() } };
   ops.push({ c: 'months', id: ymKey(y, m), data: patch });
   store.batch(ops).catch(fail());
-  toast('已儲存');
+  toast(ymNum(y, m) > ymNum(SEL_M.fee.y, SEL_M.fee.m) ? `已儲存。${y} 年 ${m} 月才入托，列在下方「還沒入托」，${m} 月起才出現在名單。` : '已儲存');
   };
   if (!same) return save();
   e.preventDefault();
