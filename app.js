@@ -2,7 +2,7 @@ import { createFirebaseStore, createDemoStore } from './data.js';
 import { colName } from './xlsx.js';
 import { sampleData } from './sample.js';
 
-const VERSION = '2026.12.29.2';
+const VERSION = '2026.12.29.3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
@@ -879,6 +879,13 @@ function zeroItems(y, B, total, added = 0) {          // added：這次新增的
   const X = y > CY && (N.budNext || {}).y === y ? N.budNext : {}, keep = y > CY ? X.keep || [] : (N.wbKeep || {})[y] || [], out = y > CY ? [] : outNow();
   return rows.filter(k => !(+B[k] > 0) && k !== N.firstItem && !keep.includes(k) && !out.includes(k) && (y > CY || !(wbUsed(k) - (budYear() < y ? +(N.usedBefore || {})[k] || 0 : 0) > 0 || wbMoves().some(m => m.from === k || m.to === k))));
 }
+// 先填的明年預算會怎麼動類別（還沒到 1/1，類別清單先標出來）
+const nextPlan = () => { const x = N.budNext && N.budNext.y > CY ? N.budNext : {}; return { y: x.y, out: (x.out || []).filter(k => !outNow().includes(k)), add: x.add || [] } };
+function catPlanNote() {
+  const P = nextPlan(); if (!P.out.length && !P.add.length) return '';
+  return `<div class="status info" id="catPlan"><b>${P.y}/1/1 起會自動調整（今天到年底，${CY} 年的發票照現在的類別）</b>
+   ${P.out.length ? `<div>移到營運收入支應-業務費：${P.out.map(esc).join('、')}</div>` : ''}${P.add.length ? `<div>新增到委辦費-業務費：${P.add.map(esc).join('、')}</div>` : ''}</div>`;
+}
 function catsMove(cs, { add = [], out = [], back = [] }) {
   const c = structuredClone(cs), grp = src => { let g = c.find(g => g.src === src); if (!g) c.push(g = { src, items: [] }); return g }, wb = grp(WB), op = grp(OPB);
   const drop = (g, k) => { const i = g.items.indexOf(k); if (i >= 0) g.items.splice(i, 1); return i >= 0 };
@@ -1330,7 +1337,8 @@ function set() {
   <div class="card" style="gap:6px"><div class="title">委辦費預算</div><p class="hint" style="font-size:15px">預算和挪用都移到「報表」頁的「委辦費預算與挪用」，改金額、挪用額度都在那裡。</p><div class="actions start"><button type="button" class="btn" data-gobud="1">到報表改預算</button></div></div>
   <details class="card pickbox"><summary>類別清單（選了類別，經費來源就自動帶出）</summary>
    <p class="hint" style="font-size:14px">用不到的項目按 ✕ 刪除，再用下方「＋ 新增類別」加自己的名稱；只有 01 號（${esc(N.firstItem)}）不能刪。刪除不影響已經記過的發票和憑證。</p>
-   ${cats().map(g => `<div><div class="meta" style="margin:0 0 4px">${pill(g.src)}</div><div class="chips">${g.items.length ? '' : '<span class="hint" style="font-size:14px">已經沒有項目，要用時再從下方新增。</span>'}${g.items.map(x => `<span class="chip">${esc(x)}${!canDelCat(g.src, x) ? '' : `<button type="button" class="chipx" data-delsrc="${esc(g.src)}" data-delcat="${esc(x)}" aria-label="刪除 ${esc(x)}">✕</button>`}</span>`).join('')}</div></div>`).join('')}
+   ${catPlanNote()}
+   ${cats().map(g => `<div><div class="meta" style="margin:0 0 4px">${pill(g.src)}</div><div class="chips">${g.items.length ? '' : '<span class="hint" style="font-size:14px">已經沒有項目，要用時再從下方新增。</span>'}${g.items.map(x => `<span class="chip"><span>${esc(x)}${g.src === WB && nextPlan().out.includes(x) ? `<small class="chipnext">${N.budNext.y}/1/1 移到營運收入支應</small>` : ''}</span>${!canDelCat(g.src, x) ? '' : `<button type="button" class="chipx" data-delsrc="${esc(g.src)}" data-delcat="${esc(x)}" aria-label="刪除 ${esc(x)}">✕</button>`}</span>`).join('')}</div></div>`).join('')}
    <div class="two"><label>新類別名稱<input type="text" id="sNewCat"></label><label>經費來源<select id="sNewSrc">${allSrcs().map(s => `<option>${esc(s)}</option>`).join('')}<option value="__new">＋ 新的經費來源…</option></select></label></div>
    <label id="sNewSrcWrap" hidden>新的經費來源名稱<input type="text" id="sNewSrcName" placeholder="例如：開辦費"></label>
    <p class="hint" style="font-size:14px">要記別的經費（例如開辦費），選「＋ 新的經費來源」，再填這筆經費底下的第一個類別。自己加的經費來源會列在年度經費報表下方，不算進每月損益。</p>
@@ -3124,5 +3132,7 @@ document.addEventListener('click', e => { const b = e.target.closest('button'); 
 const _render = render;
 render = function () { if (dirty && guardView()) return; _render(); };
 
+// 滑鼠停在數字欄捲動頁面時，瀏覽器會偷偷加減金額（278000 變 277999）：捲動時先離開欄位
+document.addEventListener('wheel', e => { const a = document.activeElement; if (a && a.type === 'number' && a === e.target) a.blur() }, { capture: true, passive: true });
 window.__app = { go, get store() { return store }, upgrade: upgradeSettings, fillInv: fillInvForm, openWiz, annual, nextNo, purgeTrash, wbUsed, wbPersonUsed, feeTotal, wbItems, resultData, periodData, rsWith, rsClipHTML, perClipHTML, bizSheet, hrSheet };   // 自動測試用
 boot();
