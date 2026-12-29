@@ -467,3 +467,6 @@ input[type=date]{font:16px var(--font);padding:8px;border:1px solid var(--line);
 .rscard .rstable.pair td:first-child,.rscard .rstable.pair th{text-align:center;font-weight:400;background:none}
 .rstable .num.long{white-space:normal}
 .rspick{max-width:680px}
+/* 設定預算：選年度 */
+.budseg{display:flex;flex-wrap:wrap;gap:8px}
+@media (max-width:379px){.bgrid td input{width:94px!important}}
