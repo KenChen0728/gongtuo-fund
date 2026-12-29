@@ -121,6 +121,11 @@ export async function createFirebaseStore({ year, ym }) {
     async logout() { unsubs.forEach(x => x()); unsubs = []; await A.signOut(auth); },
     newId(c) { return F.doc(col(c)).id; },
     setSettings(patch) { return track(F.setDoc(base(), patch, { merge: true })); },
+    // 照伺服器上最新的設定算出要改什麼再寫（fn 回傳 null 就不寫）：好幾台裝置同時打開也只會換一次
+    updateSettings(fn) {
+      const ref = base();
+      return F.runTransaction(db, async t => { const s = await t.get(ref), p = s.exists() ? fn(s.data()) : null; if (p) t.set(ref, p, { merge: true }); });
+    },
     set(c, id, data, merge = true) { return track(F.setDoc(F.doc(col(c), id), data, { merge })); },
     update(c, id, patch) { return track(F.updateDoc(F.doc(col(c), id), patch)); },
     remove(c, id) { return track(F.deleteDoc(F.doc(col(c), id))); },
@@ -210,6 +215,7 @@ export function createDemoStore(sample) {
     async logout() { state = emptyState(); authCb && authCb(null); },
     newId(c) { return 'd' + (Date.now().toString(36)) + (seq++); },
     setSettings(patch) { state.settings = deepMerge(state.settings || {}, structuredClone(patch)); return done(); },
+    updateSettings(fn) { const p = fn(state.settings || {}); if (p) state.settings = deepMerge(state.settings || {}, structuredClone(p)); return done(); },
     set(c, id, data, merge = true) { setDoc(c, id, data, merge); return done(); },
     update(c, id, patch) { updDoc(c, id, patch); return done(); },
     remove(c, id) { delDoc(c, id); return done(); },
