@@ -2,7 +2,7 @@ import { createFirebaseStore, createDemoStore } from './data.js';
 import { colName } from './xlsx.js';
 import { sampleData } from './sample.js';
 
-const VERSION = '2026.12.29.1';
+const VERSION = '2026.12.29.3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
@@ -10,7 +10,8 @@ const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
 const ls = { get(k) { try { return localStorage.getItem(k) } catch (e) { return null } }, set(k, v) { try { localStorage.setItem(k, v) } catch (e) { } } };
 
 /* ===== 日期 ===== */
-const NOW = new Date();
+const clock = () => new Date();          // 預覽版會換掉這行，用來試 1 月的畫面
+const NOW = clock();
 const CY = NOW.getFullYear() - 1911, CM = NOW.getMonth() + 1, CD = NOW.getDate();
 const ymNum = (y, m) => y * 100 + m;
 const ymKey = (y, m) => `${y}-${String(m).padStart(2, '0')}`;
@@ -57,7 +58,7 @@ function refreshN() { PROMO = budPromo(S().settings); N = { ...DEFAULTS, ...(NUR
 const cats = () => N.cats;
 // 116 年起代班薪資記委辦業務費的「臨時/代理人員工資」（Ken 12/07）：116 年起自動列進委辦業務費細項（設定預算、業務費明細），115 年不出現
 const SUB_CAT = '臨時/代理人員工資', subBiz = y => y >= 116;
-const wbItems = (y = CY) => { const it = (cats().find(g => g.src === '委辦費-業務費') || DEFAULT_CATS[0]).items; return subBiz(y) && !it.includes(SUB_CAT) ? [...it, SUB_CAT] : it };
+const wbItems = (y = CY) => { const it = (cats().find(g => g.src === '委辦費-業務費') || DEFAULT_CATS[0]).items; return subBiz(y) && !it.includes(SUB_CAT) && !(N.wbOut || []).includes(SUB_CAT) ? [...it, SUB_CAT] : it };
 let invKeep = null;
 const invSrc = cat => invKeep && cat === invKeep.cat && invKeep.src ? invKeep.src : srcOf(cat);
 const srcOf = cat => { for (const g of cats()) if (g.items.includes(cat)) return g.src; return '營運收入支應-業務費'; };
@@ -356,7 +357,7 @@ async function startStore(demo) {
   try { store = demo ? createDemoStore(() => sampleData({ CY, CM })) : await createFirebaseStore({ year: CY, ym: CYM }); }
   catch (e) { console.error(e); $('#bootMsg').textContent = '無法連線到資料庫，請確認網路後重新開啟。如果一直這樣，請告訴管理者。'; return; }
   // 預算還沒換年度就要改預算（挪用、儲存）時，先把換年度的內容一起寫進去，前一年的才不會被蓋掉。還原備份（有 rev）照備份原樣
-  { const raw = store.setSettings; store.setSettings = p => raw.call(store, PROMO && !('rev' in p) && ['budget', 'usedBefore', 'wbBizTotal', 'wbPersonBudget', 'admBudget', 'cusBudget', 'contractY'].some(k => k in p) ? { ...PROMO, ...p, contractY: { ...PROMO.contractY, ...(p.contractY || {}) } } : p); }
+  { const raw = store.setSettings; store.setSettings = p => raw.call(store, PROMO && !('rev' in p) && ['cats', 'wbOut', 'wbKeep', 'budget', 'usedBefore', 'wbBizTotal', 'wbPersonBudget', 'admBudget', 'cusBudget', 'contractY'].some(k => k in p) ? { ...PROMO, ...p, contractY: { ...PROMO.contractY, ...(p.contractY || {}) } } : p); }
   store.onStatus(s => { const had = netState.readError; Object.assign(netState, s); renderNet(); if (s.readError && !had) render(); });
   store.onData(() => onData());
   store.onAuth(info => {
@@ -534,6 +535,7 @@ function home() {
   if (!(N.staff || []).length) needSetup.push('員工名單');
   if (!activeKids().length) needSetup.push('幼兒名單（在「月費」新增）');
   if (+N.wbBizTotal && budYear() < CY) todo.push({ gobud: 1, t: `委辦費預算還是 ${budYear()} 年的`, m: `到「報表 → 委辦費預算與挪用 → 設定預算」，依 ${CY} 年契約書填寫` });
+  if (+N.wbBizTotal && budYear() === CY) { const z = zeroItems(CY, N.budget || {}, +N.wbBizTotal); if (z.length) todo.push({ gobud: 1, t: `${z.length} 項委辦業務費沒有編預算`, m: `${z.join('、')}。按「儲存 ${CY} 年預算」，確認要不要移到營運收入支應` }) }
   if (!+N.wbBizTotal) todo.push({ gobud: 1, t: '還沒輸入今年的委辦費預算', m: '到「報表 → 委辦費預算與挪用 → 設定預算」，依契約書填寫' });
   if (open.length) todo.push({ go: 'inv', t: `${open.length} 張發票還沒做憑證`, m: '到「發票」勾選同一類別，合併成憑證' });
   if (unp.length) todo.push({ go: 'vou', t: `${unp.length} 張憑證還沒印`, m: `委辦費 ${unp.filter(isWB).length} 張用一般紙，其他 ${unp.filter(v => !isWB(v)).length} 張用色紙` });
@@ -830,16 +832,17 @@ function budgetEditor() {
   if (!budNextOn()) BUD_Y = CY;
   const y = BUD_Y, nx = y > CY, old = !nx && +N.wbBizTotal > 0 && budYear() < CY, X = nx && (N.budNext || {}).y === y ? N.budNext : null;
   const V = nx ? { p: (X || {}).p, b: (X || {}).b, a: (X || {}).a, items: (X || {}).items || {}, cb: (X || {}).cb || {} } : { p: N.wbPersonBudget, b: N.wbBizTotal, a: N.admBudget, items: N.budget || {}, cb: N.cusBudget || {} };
-  const U = old ? {} : N.usedBefore || {}, items = wbItems(y), bsum = items.reduce((a, k) => a + (+V.items[k] || 0), 0);
+  const U = old ? {} : N.usedBefore || {}, items = budRows(y), outs = nx ? (X || {}).out || [] : outNow(), ask0 = X && !X.out ? zeroItems(y, V.items, +V.b || 0) : [], bsum = items.reduce((a, k) => a + (+V.items[k] || 0), 0);
   return `  <details class="card pickbox" id="budBox" ${!+N.wbBizTotal || BUD_OPEN ? 'open' : ''}><summary>設定 ${y} 年預算${nx ? '（先填）' : budNextOn() ? `（可以先填 ${CY + 1} 年）` : ''}</summary>
    ${budNextOn() ? `<div class="budseg" role="group" aria-label="要填哪一年的預算">${[CY, CY + 1].map(v => `<button type="button" class="btn" data-budy="${v}" aria-pressed="${v === y}">${v === y ? '✓ ' : ''}${v} 年${v > CY ? '（先填）' : '（今年）'}</button>`).join('')}</div>` : ''}
-   ${nx ? `<p class="status info" id="budState">${X ? `已先填好 ${y} 年預算，` : ''}${y}/1/1 起自動換上，在那之前不影響 ${CY} 年的預算和報表。</p>` : old ? `<p class="status warn" id="budState">下面還是 ${budYear()} 年的金額，請改成 ${CY} 年契約書的金額再儲存。${budYear()} 年的會另外留著。</p>` : ''}
+   ${nx ? `<p class="status info" id="budState">${X ? `已先填好 ${y} 年預算，` : ''}${y}/1/1 起自動換上，在那之前不影響 ${CY} 年的預算和報表。</p>${ask0.length ? `<p class="status warn">${ask0.length} 項沒有填金額，請再按一次「儲存 ${y} 年預算」，確認要不要移到營運收入支應。</p>` : ''}` : old ? `<p class="status warn" id="budState">下面還是 ${budYear()} 年的金額，請改成 ${CY} 年契約書的金額再儲存。${budYear()} 年的會另外留著。</p>` : ''}
    <div class="two"><label>${y} 年委辦人事費<input type="number" id="sPB" inputmode="numeric" value="${V.p || ''}"></label>${nx ? '' : `<label>系統啟用前已用的人事費<input type="number" id="sPU" inputmode="numeric" value="${old ? '' : N.wbPersonUsedBefore || ''}"></label>`}</div>
    <div class="two"><label>${y} 年委辦業務費總額<input type="number" id="sBT" inputmode="numeric" value="${V.b || ''}"></label><label>${y} 年行管費<input type="number" id="sAdm" inputmode="numeric" value="${V.a || ''}"></label></div>
-   <p class="hint" style="font-size:14px">依 ${y} 年契約書填寫，各細項預算加總要等於業務費總額。${nx ? '' : '年中要挪用時，建議用上方的「挪用預算」，會留下紀錄；也可以直接在這裡改兩個項目的預算。「啟用前已用」只有今年開始使用系統前已經花掉的金額要填。'}</p>
+   <p class="hint" style="font-size:14px">依 ${y} 年契約書填寫，各細項預算加總要等於業務費總額。${subBiz(y) ? '沒有填金額的項目，儲存時會問要不要移到「營運收入支應-業務費」。' : ''}${nx ? '' : '年中要挪用時，建議用上方的「挪用預算」，會留下紀錄；也可以直接在這裡改兩個項目的預算。「啟用前已用」只有今年開始使用系統前已經花掉的金額要填。'}</p>
    <div class="tablewrap bgrid"><table><thead><tr><th>項目</th><th>${y} 年預算</th><th${nx ? ' class="num"' : ''}>${nx ? `${CY} 年` : '啟用前已用'}</th></tr></thead><tbody>
-    ${items.map((k, i) => `<tr><td>${esc(k)}</td><td><input type="number" inputmode="numeric" data-bud="${i}" aria-label="${esc(k)} ${y} 年預算" value="${V.items[k] || ''}"></td><td${nx ? ' class="num"' : ''}>${nx ? fmt((N.budget || {})[k] || 0) : `<input type="number" inputmode="numeric" data-used="${i}" aria-label="${esc(k)} 啟用前已用" value="${U[k] || ''}">`}</td></tr>`).join('')}
-   </tbody><tfoot><tr><td>細項合計</td><td id="bSum">${fmt(bsum)}</td><td></td></tr></tfoot></table></div>
+    ${items.map((k, i) => `<tr><td>${esc(k)}${outs.includes(k) ? `<span class="budout">${nx ? `${y}/1/1 起改記營運收入支應` : '改記營運收入支應，填金額會移回來'}</span>` : ''}</td><td><input type="number" inputmode="numeric" data-bud="${i}" aria-label="${esc(k)} ${y} 年預算" value="${V.items[k] || ''}"></td><td${nx ? ' class="num"' : ''}>${nx ? fmt((N.budget || {})[k] || 0) : `<input type="number" inputmode="numeric" data-used="${i}" aria-label="${esc(k)} 啟用前已用" value="${U[k] || ''}">`}</td></tr>`).join('')}
+   </tbody><tbody id="budNew"></tbody><tfoot><tr><td>細項合計</td><td id="bSum">${fmt(bsum)}</td><td></td></tr></tfoot></table></div>
+   <div class="actions start"><button type="button" class="btn" id="budAdd">＋ 新增項目</button></div>
    <p class="err" id="bWarn" ${bsum && +V.b && bsum !== +V.b ? '' : 'hidden'}>細項合計和業務費總額不一樣，請再確認。</p>
    ${(() => { const names = cusSrcNames(); return names.length ? `<div class="title" style="margin-top:6px">其他經費來源的年度預算</div><p class="hint" style="font-size:14px">例如開辦費。填了會列在年度報表最下方「其他經費來源」，顯示預算、已用和剩餘；不算進上方損益。</p>
    <div class="tablewrap bgrid"><table><thead><tr><th>經費來源</th><th>${y} 年預算</th></tr></thead><tbody>${names.map((k, i) => `<tr><td>${esc(k)}</td><td><input type="number" inputmode="numeric" data-cusbud="${i}" value="${+V.cb[k] || ''}"></td></tr>`).join('')}</tbody></table></div>` : '' })()}
@@ -852,12 +855,44 @@ function budPromo(s) {
   const x = (s || {}).budNext; if (!x || !(x.y > 0) || CY < x.y) return null;
   const by = Math.max(RS_Y0, ...Object.keys(s.contractY || {}).map(Number)); if (by >= x.y) return null;          // 已經有那一年的預算（例如 1 月自己填了），不蓋掉
   const zero = o => Object.fromEntries(Object.keys(o || {}).map(k => [k, 0]));          // 設定是合併寫入，舊項目要明確歸零
-  const p = +x.p || 0, b = +x.b || 0, a = +x.a || 0;
+  const p = +x.p || 0, b = +x.b || 0, a = +x.a || 0, cs = s.cats && s.cats.length ? s.cats : (NURSERIES[NID] || {}).cats || DEFAULT_CATS;
+  const C = x.add || x.out ? { cats: catsMove(cs, { add: x.add, out: x.out, back: (s.wbOut || []).filter(k => !(x.out || []).includes(k)) }), wbOut: x.out || [] } : {};          // 12/29 以前先填的沒有 add、out，類別不動
   return {
+    ...C, ...(x.keep ? { wbKeep: { [x.y]: x.keep } } : {}),
     wbPersonBudget: p, wbPersonUsedBefore: 0, wbBizTotal: b, admBudget: a, budget: { ...zero(s.budget), ...(x.items || {}) }, usedBefore: zero(s.usedBefore), cusBudget: { ...zero(s.cusBudget), ...(x.cb || {}) },
-    contractY: { ...(s.contractY || {}), [by]: { p: +s.wbPersonBudget || 0, b: +s.wbBizTotal || 0, a: +s.admBudget || 0, items: { ...(s.budget || {}) }, ub: { ...(s.usedBefore || {}) }, pb: +s.wbPersonUsedBefore || 0, cb: { ...(s.cusBudget || {}) } }, [x.y]: { p, b, a } },
+    contractY: { ...(s.contractY || {}), [by]: { p: +s.wbPersonBudget || 0, b: +s.wbBizTotal || 0, a: +s.admBudget || 0, items: { ...(s.budget || {}) }, ub: { ...(s.usedBefore || {}) }, pb: +s.wbPersonUsedBefore || 0, cb: { ...(s.cusBudget || {}) }, ord: ordOf(cs, s.wbOut, by) }, [x.y]: { p, b, a } },
     budNext: null,
   };
+}
+/* 委辦業務費類別跟著預算走（12/29，116 年起）：沒編預算的項目移到「營運收入支應-業務費」（wbOut），補上金額就移回來；
+   已經記過的發票、憑證不動。年中挪到剩 0 的、今年已經有憑證的、01 號、選過「留在委辦費」的（wbKeep）都不移。
+   先填明年時，只記在 budNext（add 新增的項目、out 要移的、keep 留下的），1/1 換預算時才一起動類別 */
+const WB = '委辦費-業務費', OPB = '營運收入支應-業務費';
+const outNow = () => (N.wbOut || []).filter(k => k === SUB_CAT || (cats().find(g => g.src === OPB) || { items: [] }).items.includes(k));          // 移走後又在類別清單刪掉的不算
+const ordOf = (cs, out, y) => { const it = (cs.find(g => g.src === WB) || DEFAULT_CATS[0]).items; return subBiz(y) && !it.includes(SUB_CAT) && !(out || []).includes(SUB_CAT) ? [...it, SUB_CAT] : [...it] };
+function budRows(y) {          // 設定預算表格的列：現在的細項、移到營運收入支應的（填金額就移回來）、先填時新增的
+  const X = y > CY && (N.budNext || {}).y === y ? N.budNext : {}; return [...new Set([...wbItems(y), ...outNow(), ...(X.add || [])])];
+}
+// 沒有編預算、要問要不要移走的項目。細項合計和總額對不上，表示可能還沒填完，先不問
+function zeroItems(y, B, total, added = 0) {          // added：這次新增的項目金額合計
+  const rows = budRows(y), sum = added + rows.reduce((a, k) => a + (+B[k] || 0), 0); if (!subBiz(y) || !sum || (total && sum !== total)) return [];
+  const X = y > CY && (N.budNext || {}).y === y ? N.budNext : {}, keep = y > CY ? X.keep || [] : (N.wbKeep || {})[y] || [], out = y > CY ? [] : outNow();
+  return rows.filter(k => !(+B[k] > 0) && k !== N.firstItem && !keep.includes(k) && !out.includes(k) && (y > CY || !(wbUsed(k) - (budYear() < y ? +(N.usedBefore || {})[k] || 0 : 0) > 0 || wbMoves().some(m => m.from === k || m.to === k))));
+}
+// 先填的明年預算會怎麼動類別（還沒到 1/1，類別清單先標出來）
+const nextPlan = () => { const x = N.budNext && N.budNext.y > CY ? N.budNext : {}; return { y: x.y, out: (x.out || []).filter(k => !outNow().includes(k)), add: x.add || [] } };
+function catPlanNote() {
+  const P = nextPlan(); if (!P.out.length && !P.add.length) return '';
+  return `<div class="status info" id="catPlan"><b>${P.y}/1/1 起會自動調整（今天到年底，${CY} 年的發票照現在的類別）</b>
+   ${P.out.length ? `<div>移到營運收入支應-業務費：${P.out.map(esc).join('、')}</div>` : ''}${P.add.length ? `<div>新增到委辦費-業務費：${P.add.map(esc).join('、')}</div>` : ''}</div>`;
+}
+function catsMove(cs, { add = [], out = [], back = [] }) {
+  const c = structuredClone(cs), grp = src => { let g = c.find(g => g.src === src); if (!g) c.push(g = { src, items: [] }); return g }, wb = grp(WB), op = grp(OPB);
+  const drop = (g, k) => { const i = g.items.indexOf(k); if (i >= 0) g.items.splice(i, 1); return i >= 0 };
+  add.forEach(k => { if (!c.some(g => g.items.includes(k))) wb.items.push(k) });
+  out.forEach(k => { if (drop(wb, k) && !op.items.includes(k)) op.items.push(k) });
+  back.forEach(k => { if (drop(op, k) && !wb.items.includes(k)) wb.items.push(k) });
+  return c;
 }
 let promoting = '';
 function promoteBudget() {          // 每間只試一次；沒存成功（例如離線）時畫面照樣是新年度的，下次打開再存
@@ -891,10 +926,10 @@ async function rsPick(y) {
 // 契約金額、細項預算每年不同，設定只放最新一年的。新的一年第一次儲存預算時，把前一年的整份留在 contractY，前一年的報表才不會跟著變
 const budYear = () => Math.max(RS_Y0, ...Object.keys(N.contractY || {}).map(Number));          // 設定裡現在的預算是哪一年的
 const budNow = () => ({ p: +N.wbPersonBudget || 0, b: +N.wbBizTotal || 0, a: +N.admBudget || 0 });
-const budSnap = () => ({ ...budNow(), items: { ...(N.budget || {}) }, ub: { ...(N.usedBefore || {}) }, pb: +N.wbPersonUsedBefore || 0, cb: { ...(N.cusBudget || {}) } });
+const budSnap = () => ({ ...budNow(), items: { ...(N.budget || {}) }, ub: { ...(N.usedBefore || {}) }, pb: +N.wbPersonUsedBefore || 0, cb: { ...(N.cusBudget || {}) }, ord: wbItems(budYear()) });
 function contractKeep(y, v) { const o = { ...(N.contractY || {}) }, by = budYear(); if (y > by) o[by] = budSnap(); o[y] = y >= by ? v : { ...(o[y] || {}), ...v }; return o }
 function contractOf(y) { const by = budYear(); return y >= by ? { ...budNow(), stale: y > by } : (N.contractY || {})[y] || { p: 0, b: 0, a: 0 } }
-const yearBud = y => { const c = y >= budYear() ? budSnap() : (N.contractY || {})[y] || {}; return { p: +c.p || 0, b: +c.b || 0, a: +c.a || 0, items: c.items || {}, ub: c.ub || {}, pb: +c.pb || 0, cb: c.cb || {} } };
+const yearBud = y => { const c = y >= budYear() ? budSnap() : (N.contractY || {})[y] || {}; return { p: +c.p || 0, b: +c.b || 0, a: +c.a || 0, items: c.items || {}, ub: c.ub || {}, pb: +c.pb || 0, cb: c.cb || {}, ord: c.ord || null } };
 const isKH = () => N.full.startsWith('高雄市');
 const monthList = a => { const out = []; for (const m of a) { const l = out[out.length - 1]; if (l && l[1] === m - 1) l[1] = m; else out.push([m, m]) } return out.map(([x, y]) => x === y ? x : `${x}–${y}`).join('、') + ' 月' };
 // 家長繳的兒童團體保險費：已經算在月費收入裡（月費頁的應收、Excel 的總計都有加）。月費頁有逐位的保險費；Excel 補登的月份只有月費總數，要另外填
@@ -1302,7 +1337,8 @@ function set() {
   <div class="card" style="gap:6px"><div class="title">委辦費預算</div><p class="hint" style="font-size:15px">預算和挪用都移到「報表」頁的「委辦費預算與挪用」，改金額、挪用額度都在那裡。</p><div class="actions start"><button type="button" class="btn" data-gobud="1">到報表改預算</button></div></div>
   <details class="card pickbox"><summary>類別清單（選了類別，經費來源就自動帶出）</summary>
    <p class="hint" style="font-size:14px">用不到的項目按 ✕ 刪除，再用下方「＋ 新增類別」加自己的名稱；只有 01 號（${esc(N.firstItem)}）不能刪。刪除不影響已經記過的發票和憑證。</p>
-   ${cats().map(g => `<div><div class="meta" style="margin:0 0 4px">${pill(g.src)}</div><div class="chips">${g.items.length ? '' : '<span class="hint" style="font-size:14px">已經沒有項目，要用時再從下方新增。</span>'}${g.items.map(x => `<span class="chip">${esc(x)}${!canDelCat(g.src, x) ? '' : `<button type="button" class="chipx" data-delsrc="${esc(g.src)}" data-delcat="${esc(x)}" aria-label="刪除 ${esc(x)}">✕</button>`}</span>`).join('')}</div></div>`).join('')}
+   ${catPlanNote()}
+   ${cats().map(g => `<div><div class="meta" style="margin:0 0 4px">${pill(g.src)}</div><div class="chips">${g.items.length ? '' : '<span class="hint" style="font-size:14px">已經沒有項目，要用時再從下方新增。</span>'}${g.items.map(x => `<span class="chip"><span>${esc(x)}${g.src === WB && nextPlan().out.includes(x) ? `<small class="chipnext">${N.budNext.y}/1/1 移到營運收入支應</small>` : ''}</span>${!canDelCat(g.src, x) ? '' : `<button type="button" class="chipx" data-delsrc="${esc(g.src)}" data-delcat="${esc(x)}" aria-label="刪除 ${esc(x)}">✕</button>`}</span>`).join('')}</div></div>`).join('')}
    <div class="two"><label>新類別名稱<input type="text" id="sNewCat"></label><label>經費來源<select id="sNewSrc">${allSrcs().map(s => `<option>${esc(s)}</option>`).join('')}<option value="__new">＋ 新的經費來源…</option></select></label></div>
    <label id="sNewSrcWrap" hidden>新的經費來源名稱<input type="text" id="sNewSrcName" placeholder="例如：開辦費"></label>
    <p class="hint" style="font-size:14px">要記別的經費（例如開辦費），選「＋ 新的經費來源」，再填這筆經費底下的第一個類別。自己加的經費來源會列在年度經費報表下方，不算進每月損益。</p>
@@ -1323,7 +1359,7 @@ function set() {
 }
 // 使用說明：每個主題一張真實畫面＋步驟；各頁右上「？這頁怎麼用」直接跳到對應主題
 const HELP = [
-  { id: 'start', t: '第一次使用', shot: 'set', steps: ['到「更多 → 設定」，打開「公托資料」，填主任姓名和計畫主持人（01 號受款人），按「儲存公托資料」。', '打開「員工名單」，一行一位，順序就是薪資憑證的編號（第一位是 02）。', '到「報表」頁的「委辦費預算與挪用 → 設定預算」，依契約書填人事費、業務費總額和各細項。12 月可以在上方選明年先填好明年的預算，1/1 自動換上。', '到「月費」按「＋ 新增幼兒」，輸入座號、姓名和生日。'] },
+  { id: 'start', t: '第一次使用', shot: 'set', steps: ['到「更多 → 設定」，打開「公托資料」，填主任姓名和計畫主持人（01 號受款人），按「儲存公托資料」。', '打開「員工名單」，一行一位，順序就是薪資憑證的編號（第一位是 02）。', '到「報表」頁的「委辦費預算與挪用 → 設定預算」，依契約書填人事費、業務費總額和各細項。12 月可以在上方選明年先填好明年的預算，1/1 自動換上。要加新的細項，按「＋ 新增項目」填名稱和金額，類別會自動增加。116 年起沒有填金額的細項，儲存時會列出來問要不要改記「營運收入支應-業務費」；之後補上金額會自動移回來。', '到「月費」按「＋ 新增幼兒」，輸入座號、姓名和生日。'] },
   { id: 'add', t: '輸入發票', shot: 'dlginv', steps: ['拿到發票就按「＋ 新增發票」。', '代墊人預設是主任；付給廠商的選「付給廠商」並填廠商名稱。', '年、月已帶好，選日期、類別，填品名、數量和單價。經費來源會依類別自動帶出。', '講師費：類別選「專業提升研習費」，勾「這筆是講師費」，點選講師資格（公托員工、協會員工、外聘講師），填時數（0.5 小時為單位），金額自動算好，可以再改。合併成憑證後按「列印＋領據」給講師簽名。各資格的時薪在「設定 → 講師費時薪」改。', '不習慣一個畫面填很多欄位，可以在「本月」或「設定」改成一步一步模式。'] },
   { id: 'merge', t: '合併成憑證', shot: 'merge', steps: ['到「發票」，還沒做憑證的發票會照「類別＋付款對象」分組，同一組就能合成一張憑證。要印色紙的（營運收入支應、提升托育品質）排上面，委辦費（一般紙）排下面。', '按組名右邊的「全選這組」，或自己勾選要合併的幾張。', '按下方「合併成憑證」，編號、受款人、經費來源、用途說明、金額都會自動帶入。', '需要時可以改用途說明，或加一行備註（會印在簽章欄下方）。', '建立憑證需要網路，避免兩台裝置用到同一個編號。'] },
   { id: 'print', t: '列印憑證', shot: 'print', steps: ['到「更多 → 憑證與列印」，按「列印憑證」。', '還沒印的會先勾好；要補印的，在「要印哪幾張」清單自己勾起來。', '先印第 1 批委辦費（一般紙），再印第 2 批其他經費來源（色紙），畫面會說要放幾張色紙。', '可以左右滑動或按「上一張／下一張」看每一張。電腦和平板的預覽上方有「－ ＋」可以放大縮小，按「符合視窗」回到原本大小（手機不顯示，避免誤觸）。', '這個月有在系統之外先做過憑證（手寫、Excel）：按「設定起始編號」填已經用到第幾號，系統從下一號接著編。頁面右上角的「下一張憑證」隨時顯示下一張的編號。', '印出後才發現發票金額錯了：按那張憑證的「修改」，選要改的發票，改好後憑證金額、結報清單和年度報表會一起更新，編號不變。紙本手改就好，不一定要重印。', '憑證做好後還要補備註（例如「11/20 園務會議，誤餐費」）：按那張憑證的「備註」修改，不用取消重做。已經印過的，改了要重印才會出現在紙上，也可以直接手寫。', '按「匯出業務費明細（Excel）」，下載照協會格式的全年業務費經費明細：每張憑證一列，金額放在對應的欄（委辦業務費各細項、兒童團體保險、營運收入支應、餐點費、提升托育品質、行管費），上面有預算和黃色的剩餘。營運收入支應、餐點費這幾欄的預算系統沒有，匯出後自己填。'] },
@@ -2084,6 +2120,7 @@ function mergeGuardCalc(list) {
 }
 // 某個委辦業務費項目要付 total 元時，預算夠不夠、要怎麼處理（建立憑證、116 年起的代班薪資共用）
 function guardCalc(cat, total) {
+  if (outNow().includes(cat)) return { cat, total, left: 0, over: total, split: true, auto: 'whole', none: true };          // 今年沒編預算的：移走以前記的發票、代班薪資，整張由營運收入支應付
   if (!+N.wbBizTotal || !wbItems().includes(cat)) return null;
   const left = wbLeft(cat); if (total <= left) return null;
   const g = { cat, total, left: Math.max(0, left), over: total - Math.max(0, left), split: false, auto: '' };
@@ -2107,7 +2144,7 @@ function mergeGuardShow() {
     const plan = whole ? `<div>${esc(n1)}　營運收入支應-業務費　<b>${fmt(MG.total)}</b>（類別「${esc(MG.cat)}」，發票貼這張）</div>`
       : MG.over <= 0 ? `<div>${esc(n1)}　委辦費-業務費　<b>${fmt(MG.total)}</b></div>`
       : `<div>${esc(n1)}　委辦費-業務費　<b>${fmt(MG.left)}</b>（發票貼這張）</div><div>${esc(n2)}　營運收入支應-業務費　<b>${fmt(MG.over)}</b>（類別「${esc(MG.cat)}」）</div>`;
-    const why = MG.auto === 'whole' ? '委辦業務費每一項都沒有餘額了，這張整張改由營運收入支應付。'
+    const why = MG.none ? `「${esc(MG.cat)}」今年沒有編委辦預算，這張整張改由營運收入支應付。` : MG.auto === 'whole' ? '委辦業務費每一項都沒有餘額了，這張整張改由營運收入支應付。'
       : MG.auto === 'move' ? `「${esc(MG.cat)}」已經沒有餘額，委辦業務費只剩「${esc(MG.moveFrom)}」還有 ${fmt(wbLeft(MG.moveFrom))} 元，已自動處理：`
       : `「${esc(MG.cat)}」只剩 ${fmt(MG.left)} 元，這張 ${fmt(MG.total)} 元，已自動拆成兩張：`;
     box.innerHTML = `<b>${why}</b><div class="mgplan">${mvLine}${plan}</div>`;
@@ -2136,7 +2173,7 @@ function hrGuardShow(y, m) {
   const n1 = nextNo(y, m), n2 = nextNo(y, m, [n1]), whole = HG.left <= 0;
   const plan = !HG.split ? '' : `<div class="mgplan">${HG.auto === 'move' ? `<div>先從「${esc(HG.moveFrom)}」挪 <b>${fmt(HG.moveAmt)}</b> 元到「${esc(SUB_CAT)}」（挪用紀錄在「報表」，可以還原）</div>` : ''}${whole ? `<div>${esc(n1)}　營運收入支應-業務費　<b>${fmt(HG.total)}</b></div>`
     : HG.over <= 0 ? `<div>${esc(n1)}　委辦費-業務費　<b>${fmt(HG.total)}</b></div>` : `<div>${esc(n1)}　委辦費-業務費　<b>${fmt(HG.left)}</b></div><div>${esc(n2)}　營運收入支應-業務費　<b>${fmt(HG.over)}</b></div>`}</div>`;
-  const why = HG.auto === 'whole' ? '委辦業務費每一項都沒有餘額了，這筆整筆改由營運收入支應付。'
+  const why = HG.none ? `「${esc(SUB_CAT)}」今年沒有編委辦預算，這筆由營運收入支應付。` : HG.auto === 'whole' ? '委辦業務費每一項都沒有餘額了，這筆整筆改由營運收入支應付。'
     : HG.auto === 'move' ? `「${esc(SUB_CAT)}」已經沒有餘額，委辦業務費只剩「${esc(HG.moveFrom)}」還有 ${fmt(wbLeft(HG.moveFrom))} 元，已自動處理：`
     : HG.auto === 'split' ? `「${esc(SUB_CAT)}」只剩 ${fmt(HG.left)} 元，已自動拆成兩張：`
     : `「${esc(SUB_CAT)}」${whole ? '已經沒有餘額' : `只剩 ${fmt(HG.left)} 元`}，會超支 ${fmt(HG.over)} 元。要從其他項目挪錢，請先按取消，到「報表」按「補足」；或是：<div class="mgopts"><button type="button" class="btn" id="hgSplit" aria-pressed="${HG.split}">${HG.split ? '✓ ' : ''}${whole ? '整筆改由營運收入支應付' : '拆成兩張憑證'}</button></div>`;
@@ -2147,7 +2184,7 @@ async function createSubBiz(y, m, name, a) {
   if (!g) return [await createHrVoucher({ ...base, src: '委辦費-業務費', amount: a })];
   const moved = g.auto === 'move' ? `已自動從「${g.moveFrom}」挪 ${fmt(g.moveAmt)} 元到「${SUB_CAT}」。` : '';
   if (moved) await autoMove(g);
-  if (g.left <= 0) return [await createHrVoucher({ ...base, src: '營運收入支應-業務費', srcFrom: '委辦費-業務費', amount: a, note: `委辦費-業務費「${SUB_CAT}」已無餘額，整筆由營運收入支應-業務費支付。` })];
+  if (g.left <= 0) return [await createHrVoucher({ ...base, src: '營運收入支應-業務費', srcFrom: '委辦費-業務費', amount: a, note: `委辦費-業務費「${SUB_CAT}」${g.none ? '今年未編預算' : '已無餘額'}，整筆由營運收入支應-業務費支付。` })];
   if (g.over <= 0) return [await createHrVoucher({ ...base, src: '委辦費-業務費', amount: a, note: moved })];
   const v1 = await createHrVoucher({ ...base, src: '委辦費-業務費', amount: g.left, note: moved });
   const v2 = await createHrVoucher({ ...base, src: '營運收入支應-業務費', amount: g.over, splitOf: v1.no, note: `與憑證 ${v1.no}（委辦費-業務費）同一筆代班薪資，共 ${fmt(a)} 元，本張支付超出委辦預算的 ${fmt(g.over)} 元。` }, [v1.no]);
@@ -2187,7 +2224,7 @@ $('#fMerge').addEventListener('submit', e => {
   if (moved) note = join(note, moved);
   const job = !g ? createInvVoucher(list, desc, note).then(v => [v])
     : moved && g.over <= 0 ? doMove().then(() => createInvVoucher(list, desc, note)).then(v => [v])
-    : g.left <= 0 ? createInvVoucher(list, desc, join(note, `委辦費-業務費「${g.cat}」已無餘額，整張由營運收入支應-業務費支付。`), { src: '營運收入支應-業務費', srcFrom: '委辦費-業務費' }).then(v => [v])
+    : g.left <= 0 ? createInvVoucher(list, desc, join(note, `委辦費-業務費「${g.cat}」${g.none ? '今年未編預算' : '已無餘額'}，整張由營運收入支應-業務費支付。`), { src: '營運收入支應-業務費', srcFrom: '委辦費-業務費' }).then(v => [v])
     : (async () => {
       await doMove();
       const v1 = await createInvVoucher(list, desc, note, { amount: g.left });
@@ -2478,7 +2515,7 @@ function bizSheet(y, f = 1, t = 12) {          // f、t：只列這段期間；�
   for (let m = f; m <= Math.min(t, manualUntil(y)); m++) { const r = manualRaw(y, m); Object.entries(BIZ_K).forEach(([k, src]) => { if (+r[k]) head0.push({ ...manualNote(y, m), src, amount: +r[k] }) }); Object.entries(r.cus).forEach(([src, a]) => { if (+a) head0.push({ ...manualNote(y, m), src, amount: +a }) }) }
   list.unshift(...head0);
   // 委辦業務費細項：設定裡的項目，加上憑證用到但設定已經刪掉的
-  const items = wbItems().filter(k => k !== SUB_CAT || subBiz(y)); list.forEach(v => (v.byCat ? Object.keys(v.byCat) : v.src === '委辦費-業務費' && v.cat ? [v.cat] : []).forEach(k => { if (!items.includes(k)) items.push(k) }));
+  const items = [...(YB.ord || wbItems())].filter(k => k !== SUB_CAT || subBiz(y));          /* 以前年度用當年的細項 */ list.forEach(v => (v.byCat ? Object.keys(v.byCat) : v.src === '委辦費-業務費' && v.cat ? [v.cat] : []).forEach(k => { if (!items.includes(k)) items.push(k) }));
   const cus = [...new Set(list.filter(v => isCustomSrc(v.src)).map(v => v.src))], risk = cus.find(s => /風險/.test(s));
   const n = items.length, cIns = 4 + n, cOp = cIns + 1, cMeal = cIns + 2, cQ = cIns + 3, cTot = cIns + 4, cAdm = cIns + 5, cRisk = cIns + 6;
   const extra = cus.filter(s => s !== risk), last = cRisk + extra.length, cMon = last + 1;
@@ -2767,6 +2804,7 @@ document.addEventListener('click', e => {
   if (t.dataset.rsper) { [RS_F, RS_T] = t.dataset.rsper.split('-').map(Number); return render() }
   if (t.dataset.rsreal) { RS_REAL = t.dataset.rsreal === '1'; return render() }
   if (t.dataset.budy) { const v = +t.dataset.budy; if (v === BUD_Y) return; return leaveGuard(() => { BUD_Y = v; BUD_OPEN = true; render() }) }
+  if (t.id === 'budAdd') { $('#budNew').insertAdjacentHTML('beforeend', '<tr><td><input type="text" class="newname" data-newname aria-label="新項目名稱" placeholder="項目名稱"></td><td><input type="number" inputmode="numeric" data-newbud aria-label="新項目預算" placeholder="金額"></td><td></td></tr>'); return $('#budNew tr:last-child input').focus() }
   if (t.dataset.gobud) { BUD_OPEN = true; if (BUD_Y !== CY && !(dirty && view === 'report')) { BUD_Y = CY; if (view === 'report') render() } const done = () => { const b = $('#budBox'); if (b) { b.open = true; b.scrollIntoView({ block: 'start', behavior: 'smooth' }) } }; if (view === 'report') return done(); go('report'); return setTimeout(done, 60) }
   if (t.dataset.move != null) return moveDialog(t.dataset.move);
   if (t.dataset.unmove) { const r = (N.wbMoves || []).find(x => x.id === t.dataset.unmove); if (!r) return; return ask('還原挪用', `<p class="hint">把${esc(r.to)}的 ${fmt(r.amount)} 元還給${esc(r.from)}？${wbLeft(r.to) < r.amount ? `還原後${esc(r.to)}會超支 ${fmt(r.amount - wbLeft(r.to))} 元。` : ''}</p>`, () => undoMove(r.id), '還原') }
@@ -2825,7 +2863,7 @@ document.addEventListener('click', e => {
     const title = { bday: '新增生日禮金', sub: '新增代班薪資', bonus: '新增年終獎金' }[kind];
     const sb = kind === 'sub' && subBiz(y);
     const body = sb
-      ? `<label>代班人員姓名<input type="text" id="hrName"></label><label>金額<input type="number" inputmode="numeric" id="hrAmt"></label><p class="hint">${y} 年起代班薪資記「委辦費-業務費」，項目「${SUB_CAT}」。</p>${y === CY && +N.wbBizTotal && (N.budget || {})[SUB_CAT] == null ? `<p class="status warn">${y} 年的預算還沒填「${SUB_CAT}」，請到「報表 → 委辦費預算與挪用 → 設定預算」填上；這筆先照樣記委辦費-業務費。</p>` : ''}<div class="status warn mguard" id="hrGuard" hidden></div>`
+      ? `<label>代班人員姓名<input type="text" id="hrName"></label><label>金額<input type="number" inputmode="numeric" id="hrAmt"></label><p class="hint">${y} 年起代班薪資記「${y === CY && outNow().includes(SUB_CAT) ? OPB : WB}」，項目「${SUB_CAT}」。</p>${y === CY && !outNow().includes(SUB_CAT) && +N.wbBizTotal && (N.budget || {})[SUB_CAT] == null ? `<p class="status warn">${y} 年的預算還沒填「${SUB_CAT}」，請到「報表 → 委辦費預算與挪用 → 設定預算」填上；這筆先照樣記委辦費-業務費。</p>` : ''}<div class="status warn mguard" id="hrGuard" hidden></div>`
       : kind === 'sub'
       ? `<label>代班人員姓名<input type="text" id="hrName"></label><label>金額<input type="number" inputmode="numeric" id="hrAmt"></label><label>經費來源<select id="hrSrc"><option ${remain > 0 ? 'selected' : ''}>委辦費-人事費</option><option ${remain > 0 ? '' : 'selected'}>營運收入支應-人事費</option></select></label>`
       : `<label>員工<select id="hrName">${staffOpts}</select></label><label>金額<input type="number" inputmode="numeric" id="hrAmt" value="${kind === 'bday' ? bdayAmt() : ''}"></label>`;
@@ -2992,19 +3030,48 @@ document.addEventListener('click', e => {
       store.setSettings({ receiptNextY: { [CY]: n }, rcptDay: day, rcptDayOpt: dOpt, rcptDayContract: dCon, payGov: $('#sPayGov').value.trim() || '屏東縣政府', payAssoc: $('#sPayAssoc').value.trim() || '中華頭心手希望教育協會', rcvUnit: $('#sRcvUnit').value.trim() }).catch(fail()); return toast('已儲存。')
     }
     case 'saveBudget': {
-      if (new Date().getFullYear() - 1911 !== CY) { dirty = true; return toast('已經跨年了，這個畫面還是去年的。請重新整理後再填。') }
-      const budget = {}, usedBefore = {}, nx = BUD_Y > CY; BUD_OPEN = true;
-      wbItems(BUD_Y).forEach((k, i) => { budget[k] = +document.querySelector(`[data-bud="${i}"]`).value || 0; if (!nx) usedBefore[k] = +document.querySelector(`[data-used="${i}"]`).value || 0 });
+      if (clock().getFullYear() - 1911 !== CY) { dirty = true; return toast('已經跨年了，這個畫面還是去年的。請重新整理後再填。') }
+      const budget = {}, usedBefore = {}, nx = BUD_Y > CY, y = BUD_Y, add = [], rows = budRows(y); BUD_OPEN = true;
+      const stop = m => { dirty = true; toast(m) };
+      rows.forEach((k, i) => { budget[k] = +document.querySelector(`[data-bud="${i}"]`).value || 0; if (!nx) usedBefore[k] = +document.querySelector(`[data-used="${i}"]`).value || 0 });
+      for (const tr of document.querySelectorAll('#budNew tr')) {
+        const name = tr.querySelector('[data-newname]').value.trim(), amt = +tr.querySelector('[data-newbud]').value || 0; if (!name && !amt) continue;
+        if (!name) return stop('新增的項目請填名稱。'); if (!(amt > 0)) return stop(`請填「${name}」的金額。`);
+        const g = cats().find(g => g.items.includes(name)); if (rows.includes(name) || add.includes(name)) return stop(`「${name}」已經有了，請直接在那一列填金額。`);
+        if (g) return stop(`「${name}」已經是「${g.src}」的類別，請換一個名稱。`);
+        add.push(name); budget[name] = amt;
+      }
       const total = +$('#sBT').value || 0, sum = Object.values(budget).reduce((a, b) => a + b, 0);
       const cusBudget = {}; cusSrcNames().forEach((k, i) => { const el = document.querySelector(`[data-cusbud="${i}"]`); if (el) cusBudget[k] = +el.value || 0 });   // 清空的存 0（設定是合併寫入，不能只少一個 key）
       const p = +$('#sPB').value || 0, a = +$('#sAdm').value || 0, diff = total && sum !== total ? `，但細項合計 ${fmt(sum)} 和總額 ${fmt(total)} 不一樣，請再確認。` : '';
-      if (nx) {
-        if (!p && !total && !a && !sum) { if (!N.budNext) return toast('還沒填金額。'); store.setSettings({ budNext: null }).catch(fail()); return toast(`已清除先填的 ${BUD_Y} 年預算。`) }
-        store.setSettings({ budNext: { y: BUD_Y, p, b: total, a, items: budget, cb: cusBudget } }).catch(fail());
-        return toast(diff ? `已儲存 ${BUD_Y} 年預算${diff}` : `已儲存 ${BUD_Y} 年預算，${BUD_Y}/1/1 起自動換上。`);
-      }
-      store.setSettings({ budget, usedBefore, wbBizTotal: total, wbPersonBudget: +$('#sPB').value || 0, wbPersonUsedBefore: +$('#sPU').value || 0, admBudget: +$('#sAdm').value || 0, cusBudget, contractY: contractKeep(CY, { p: +$('#sPB').value || 0, b: total, a: +$('#sAdm').value || 0 }) }).catch(fail());
-      return toast(diff ? `已儲存 ${CY} 年預算${diff}` : `已儲存 ${CY} 年預算。`);
+      const X = nx && (N.budNext || {}).y === y ? N.budNext : {};
+      if (nx && !p && !total && !a && !sum) { if (!N.budNext) return toast('還沒填金額。'); store.setSettings({ budNext: null }).catch(fail()); return toast(`已清除先填的 ${y} 年預算。`) }
+      // 年中（預算已經是今年的）直接把金額改成 0 的，當作挪用，不移走
+      const mid = !nx && budYear() === CY ? rows.filter(k => !budget[k] && +(N.budget || {})[k] > 0) : [], pu = nx ? 0 : +$('#sPU').value || 0;
+      const save = (out, stay) => {
+        const extra = [add.length ? `新增 ${add.join('、')}` : ''];
+        if (nx) {
+          const adds = [...(X.add || []).filter(k => budget[k] > 0 && !cats().some(g => g.items.includes(k))), ...add], old = Object.fromEntries(Object.keys(X.items || {}).map(k => [k, 0]));
+          store.setSettings({ budNext: { y, p, b: total, a, items: { ...old, ...budget }, cb: cusBudget, add: adds, out, keep: stay } }).catch(fail());
+          return toast(diff ? `已儲存 ${y} 年預算${diff}` : `已儲存 ${y} 年預算，${y}/1/1 起自動換上${out.length ? `，${out.length} 項改記營運收入支應` : ''}。`);
+        }
+        const was = outNow(), back = was.filter(k => budget[k] > 0), patch = {};
+        if (add.length || out.length || back.length) patch.cats = catsMove(cats(), { add, out, back });
+        if (out.length || back.length) patch.wbOut = [...was.filter(k => !back.includes(k)), ...out];
+        if (stay.length) patch.wbKeep = { [y]: stay };
+        store.setSettings({ budget, usedBefore, wbBizTotal: total, wbPersonBudget: p, wbPersonUsedBefore: pu, admBudget: a, cusBudget, contractY: contractKeep(CY, { p, b: total, a }), ...patch }).catch(fail());
+        if (out.length) extra.push(`${out.join('、')}改記營運收入支應`); if (back.length) extra.push(`${back.join('、')}移回委辦費`);
+        const ex = extra.filter(Boolean).join('；'); toast(diff ? `已儲存 ${CY} 年預算${diff}` : `已儲存 ${CY} 年預算${ex ? '：' + ex : ''}。`);
+      };
+      const kept = [...new Set([...(nx ? X.keep || [] : (N.wbKeep || {})[y] || []), ...mid])].filter(k => !(budget[k] > 0));
+      const zero = zeroItems(y, budget, total, add.reduce((x, k) => x + budget[k], 0)).filter(k => !mid.includes(k) && !(nx && (X.add || []).includes(k)));
+      if (!zero.length) return save([], kept);
+      dirty = true;          // 視窗按取消時，表格裡填的還沒存
+      return ask(`${zero.length} 項沒有填金額`, `<p class="hint" style="font-size:16px">勾選的項目，${nx ? `${y}/1/1 起` : '之後'}記發票時經費來源改成<b>營運收入支應-業務費</b>。已經記過的發票和憑證不變。</p>
+       <div class="zerolist">${zero.map((k, i) => `<label class="check"><input type="checkbox" data-zero="${i}" checked> ${esc(k)}</label>`).join('')}</div>
+       <p class="hint" style="font-size:14px">要留在委辦費的請取消勾選。之後補上金額，會自動移回委辦費。用不到的項目，請到「設定 → 類別清單」刪除。</p>`, () => {
+        const out = zero.filter((k, i) => $(`[data-zero="${i}"]`).checked); dirty = false; save(out, [...kept, ...zero.filter(k => !out.includes(k))]); render();
+      }, '確定並儲存');
     }
     case 'addCat': {
       const name = $('#sNewCat').value.trim(); if (!name) return toast('請填類別名稱。');
@@ -3041,7 +3108,7 @@ document.addEventListener('change', e => {
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'spA') $('#spB').textContent = fmt(+t.dataset.sp - (+t.value || 0));
-  if (t.dataset.bud !== undefined) { const s = [...document.querySelectorAll('[data-bud]')].reduce((a, x) => a + (+x.value || 0), 0); $('#bSum').textContent = fmt(s); const tot = +$('#sBT').value || 0; $('#bWarn').hidden = !(s && tot && s !== tot) }
+  if (t.dataset.bud !== undefined || t.dataset.newbud !== undefined || t.id === 'sBT') { const s = [...document.querySelectorAll('[data-bud],[data-newbud]')].reduce((a, x) => a + (+x.value || 0), 0); $('#bSum').textContent = fmt(s); const tot = +$('#sBT').value || 0; $('#bWarn').hidden = !(s && tot && s !== tot) }
 });
 function openMore() { $('#tabs').classList.add('open'); $('#moreShade').hidden = false; $('#moreBtn').setAttribute('aria-expanded', 'true') }
 function closeMore() { $('#tabs').classList.remove('open'); $('#moreShade').hidden = true; $('#moreBtn').setAttribute('aria-expanded', 'false') }
@@ -3065,5 +3132,7 @@ document.addEventListener('click', e => { const b = e.target.closest('button'); 
 const _render = render;
 render = function () { if (dirty && guardView()) return; _render(); };
 
+// 滑鼠停在數字欄捲動頁面時，瀏覽器會偷偷加減金額（278000 變 277999）：捲動時先離開欄位
+document.addEventListener('wheel', e => { const a = document.activeElement; if (a && a.type === 'number' && a === e.target) a.blur() }, { capture: true, passive: true });
 window.__app = { go, get store() { return store }, upgrade: upgradeSettings, fillInv: fillInvForm, openWiz, annual, nextNo, purgeTrash, wbUsed, wbPersonUsed, feeTotal, wbItems, resultData, periodData, rsWith, rsClipHTML, perClipHTML, bizSheet, hrSheet };   // 自動測試用
 boot();
