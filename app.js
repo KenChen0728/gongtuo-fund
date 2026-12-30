@@ -2,7 +2,7 @@ import { createFirebaseStore, createDemoStore } from './data.js';
 import { colName } from './xlsx.js';
 import { sampleData } from './sample.js';
 
-const VERSION = '2026.12.30.3';
+const VERSION = '2026.12.30.4';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
@@ -1135,7 +1135,7 @@ const curT = () => perT().replace('-', '–').replace('月', ' 月');
 function report() {
   const A = annual(CY), mu = manualUntil(CY);
   const wbB = +N.wbBizTotal || 0, wbU = wbBizUsed();
-  const inc = S().incomes.filter(x => x.y === CY).sort((a, b) => a.m - b.m);
+  const inc = S().incomes.filter(x => x.y === CY).sort((a, b) => a.m - b.m), pinc = prevOn() ? S().incomes.filter(x => x.y === CY - 1).sort((a, b) => a.m - b.m) : [];
   $('#headExtra').innerHTML = `<div class="actions"><button type="button" class="btn" id="toResult">成果報告與核銷報表</button></div>`;
   $('#view').innerHTML = `
   <div class="tally"><span>年收入<b>${fmt(A.incTotal)}</b></span><span>年支出<b>${fmt(A.expTotal)}</b></span><span class="${A.lossTotal < 0 ? 'bad' : ''}">年盈餘<b>${fmt(A.lossTotal)}</b></span></div>
@@ -1152,7 +1152,8 @@ function report() {
   <section id="rsSec">${resultSection()}</section>
   <section><h2>委辦費使用情形</h2><div class="card">${bar('委辦人事費', wbPersonUsed(), +N.wbPersonBudget || 0)}${bar('委辦業務費', wbU, wbB)}${+N.admBudget ? bar(`${CY}年度行管費`, A.adm.total, +N.admBudget) : ''}</div></section>
   <section><h2>撥款收入<small>優化比、提升托育品質、縣府補助款，到帳那個月輸入</small></h2>
-   <div class="list">${inc.map(x => `<div class="row"><div class="main"><div class="title">${x.m} 月・${esc(x.source === '縣府補助款' && x.label ? x.label : x.source)}</div>${x.note ? `<div class="meta">${esc(x.note)}</div>` : ''}</div><span class="amount">${fmt(x.amount)}</span><button type="button" class="edit" data-delincome="${x.id}">刪除</button></div>`).join('') || `<div class="row"><div class="main meta">${mu ? `${mu + 1} 月起還沒有撥款收入。` : '今年還沒有撥款收入。'}</div></div>`}</div>
+   <div class="list">${inc.map(incRow).join('') || `<div class="row"><div class="main meta">${mu ? `${mu + 1} 月起還沒有撥款收入。` : '今年還沒有撥款收入。'}</div></div>`}</div>
+   ${pinc.length ? `<details class="card pickbox"><summary>去年（${CY - 1} 年）記的撥款（${pinc.length} 筆）</summary><div class="list">${pinc.map(incRow).join('')}</div></details>` : ''}
    <div class="actions start"><button type="button" class="btn" id="addIncome">＋ 新增撥款收入</button></div>
   </section>
   <section id="budSec"><h2>委辦費預算與挪用<small>各項預算、挪用額度都在這裡改</small></h2>
@@ -1166,6 +1167,8 @@ function report() {
   ${budgetEditor()}
   </section>`;
 }
+const incPeriods = y => [`${y - 1}年第四期補助款`, '第一期補助款', '第二期補助款', '第三期補助款', '第四期補助款'];
+const incRow = x => `<div class="row"><div class="main"><div class="title">${x.m} 月・${esc(x.source === '縣府補助款' && x.label ? x.label : x.source)}</div>${x.note ? `<div class="meta">${esc(x.note)}</div>` : ''}</div><span class="amount">${fmt(x.amount)}</span><button type="button" class="edit" data-delincome="${x.id}">刪除</button></div>`;
 // 1 月限定：去年的帳要改，從這裡進去（12/30）
 function prevSection() {
   const y = CY - 1, A = annual(y), mu = manualUntil(y), B = yearBud(y), sum = Object.values(B.items).reduce((a, v) => a + (+v || 0), 0);
@@ -1388,7 +1391,7 @@ const HELP = [
   { id: 'cash', t: '零用金結算', shot: 'cash', steps: ['每月兩次，到「更多 → 零用金結算」。', '清單列主任代墊的發票，還有生日禮金、考核獎金（主任代墊），照憑證編號排列，會計可以拿著憑證依序對帳。', '預設全部勾選；這次只要結算其中幾張，把其他的勾勾拿掉，沒勾的會留到下一次。', '按「結算到今天」。還有發票沒做憑證、憑證沒印的，會先提醒你。', '結算過的清單在下方「已結算」，可以再列印；結算後才發現問題，按「退回」，發票回到本期改好再重新結算。'] },
   { id: 'staff', t: '人事費', shot: 'staff', steps: ['薪資清冊做好後，到「更多 → 人事費」。', '每位員工填這個月的「薪資總額」，經費來源預設委辦費-人事費。', '委辦人事費不夠時，按那位員工的「拆單」：下面會多兩行，① 填委辦費-人事費付多少，② 營運收入支應-人事費自動算（總額減委辦）。按「儲存本月人事費」時，營運那份會另外建一張「薪資(2)」憑證。', '按「儲存本月人事費」。員工的生日月份在「設定 → 員工名單」填好，生日那個月儲存人事費時會自動建立生日禮金（預設 500 元），首頁也會提醒。', '生日禮金、考核獎金和外聘督導費的憑證要附領款收據：建立後人事費頁最上面會列出「還沒填寫列印」的，按綠色的「列印＋領據」先填領款收據（日期、姓名、服務單位等；地址和身分證字號可以留空給領款人手寫，填了也不會存起來），印成上面粘存單、下面領款收據。', '考核獎金：打開「考核獎金（一次填所有員工）」，選期別，每位員工選等第（優等 5,000、甲等 3,000 會自動帶入，可改），按「建立考核獎金憑證」。', '12 月會多一區「年度年終獎金」，每位員工直接填金額，按「建立年終獎金憑證」一次做好。代班薪資和其他月份的生日禮金、年終獎金在下方「其他人事支出」新增。', '按「匯出人事費明細（Excel）」，下載照協會格式的全年人事費經費明細：每月薪資、薪資(2)、生日禮金、考核獎金、年終獎金每張一列，上面有委辦人事費預算、已用幾 %、剩餘。系統啟用前已用、從 Excel 補登的月份各一列合計（灰底）。看哪一年就匯出哪一年，要匯出去年的，先把月份切到去年。', '116 年起按「＋ 代班薪資」會記委辦費-業務費（項目「臨時/代理人員工資」），各間要在 116 年的預算裡加這一項；委辦業務費不夠時和其他業務費一樣自動挪用、拆單。115 年的照舊記人事費。'] },
   { id: 'fee', t: '月費與收據', shot: 'fee', steps: ['新增幼兒時填「入托日期」：下個月才入托的，這個月不會列進名單、不算月費，先列在下方「還沒入托」；月中入托的，上課天數自動從入托那天算到月底（日曆天，含週末、假日），要調整再填「上課天數」。', '新增錯或重複的幼兒，按「修改」再按「刪除」，30 天內可以在垃圾桶救回；印過收據的也能刪，那個號碼會作廢、不再使用，紙本請註明作廢；孩子畢業、離開請按「畢業／離開」。', '名單沿用上個月，月費和餐點費依上課天數和生日自動算。餐點費看孩子到當月 1 號滿幾個月：未滿 6 個月不收、未滿 1 歲 300 元、滿 1 歲 600 元。', '有延托、保險、退費的孩子，按「修改」填寫；退費填負數。延托日期、退費原因（選填）會印在家長簽收單的金額後面。備註會列在月費表下方，也會印在那位孩子的收據摘要裡；打錯了按那則備註的「修改」，收據已經印過的，改完要重印那一張。月費、餐點費預設系統算，要改金額就在「修改」裡的「月費」「餐點費」欄填數字，清空就回到系統算的。', '按「家長簽收單」印這個月給家長簽名的學費明細，一頁 10 位（2 欄 × 5 列）。按「匯出月費 Excel」下載全年的月費表：1～12 月左右排開，每個月有編碼（收據號碼）、座號、姓名、月費、餐費、保險費、延托費、退費、總計、合計和備註，每記一個月就多一個月。', '按「列印收據」，每位孩子一頁三聯。收據號碼在列印時確定，印過的不會再變；每年 1 月從 001 號重新開始。', '收據日期在頁面最上面，預設每月 15 號（遇週末順延），每個月可以自己改；預設幾號在「設定 → 收據」改，優化比、契約價金也可以設不同的預設日。', '每位孩子那一列都寫收據號碼和日期；只印一張就按那一列的「印這張」。', '要一次印好幾張，或改好幾張的日期：按「勾選多張（改日期／一起印）」，勾選後在畫面最下方按「列印勾選的」，或選日期按「套用日期」（只改勾選的，沒勾的維持原日期）。', '頁面下方「請款收據」：1、4、7、10 月會出現優化比（繳款人預設屏東縣政府；1 月是前一年第四期），1、2、7、10 月會出現契約價金（繳款人預設協會）。按「填寫」確認金額、貼上摘要，再按「列印」。其他要開的收據按「＋ 其他收據」。'] },
-  { id: 'report', t: '報表', shot: 'report', steps: ['「年度經費報表」照每月報表的格式，自動算每月收入、支出、損益，和委辦費、行管費用了幾 %。', '優化比、提升托育品質、縣府補助款到帳時，按「＋ 新增撥款收入」；補助款要選期別（第一期、第二期⋯），每一期各一列。', '按「列印（A4 橫式）」印一頁；按「匯出 Excel」下載和原本格式一樣的 Excel（標楷體、顏色、公式），有三個分頁：每月報表、人事費明細、業務費明細。', '交成果報告、核銷資料時，按右上角「成果報告與核銷報表」，先選月份（例如 1–6 月），常交的期間可以「存成常用」。下面會一次產出三樣：收支表（按「複製表格」貼到 Word，或下載 Word 檔）、經費支出摘要（列印）、那段期間的經費明細 Excel。', '選 1–12 月時，收入和盈餘有兩種算法：「給縣府（年度經費）」的補助款用年度契約金額，優化比寫滿今年四期，附件不含每月報表；「實際盈餘（實際入帳）」用今年實際收到、實際花掉的金額，和年度經費報表的年盈餘相同，自己看的，下面會寫兩種差多少、差在哪裡。', '給縣府的優化比只算今年的：1–3 月入帳的是前一年第四期，不列。兒童團體保險、提升托育品質是代收代辦，在支出單獨列，不算進營運收入支應業務費用；選 1–12 月時會比對收付；從 Excel 補登的月份要另外填家長繳的保險費合計。', '委辦業務費有項目快用完或超支時，報表頁會列出「不夠用的項目」，按「補足」選要從哪一項轉出、金額，業務費總額不變；挪用紀錄可以還原。', '合併成憑證時委辦業務費不夠：只剩一個項目還有錢時，系統自動把那項的錢挪過來、不夠的部分拆給營運收入支應-業務費；每一項都沒錢時，整張改由營運收入支應付，同一個項目只有第一張會自動寫備註說明原因，發票照原本的類別記就好，不用另外新增類別；兩項以上各剩一點時，要自己挪錢或選拆單。', '系統啟用前的月份，按「從 Excel 補登」選原本的經費明細檔，核對數字後按「補登」。補登的金額打錯了，按「修改補登金額」選月份直接改，不用重新匯入。每年 1 月，報表頁會多「去年的帳」，還可以改去年的補登金額和預算。補登之後才在系統新增的憑證、撥款收入會自動加上去；Excel 那個月沒有月費的，用系統算的月費。Excel 裡系統沒有固定位置的列（例如開辦費）可以勾選匯入成「其他經費來源」，列在報表最下方，連年度預算一起帶入；已經補登過的話，選「只加入勾選的其他經費來源」，原本的數字不會動。要交縣府時按「成果報告與核銷報表」。'] },
+  { id: 'report', t: '報表', shot: 'report', steps: ['「年度經費報表」照每月報表的格式，自動算每月收入、支出、損益，和委辦費、行管費用了幾 %。', '優化比、提升托育品質、縣府補助款到帳時，按「＋ 新增撥款收入」；補助款要選期別（第一期、第二期⋯），每一期各一列。', '按「列印（A4 橫式）」印一頁；按「匯出 Excel」下載和原本格式一樣的 Excel（標楷體、顏色、公式），有三個分頁：每月報表、人事費明細、業務費明細。', '交成果報告、核銷資料時，按右上角「成果報告與核銷報表」，先選月份（例如 1–6 月），常交的期間可以「存成常用」。下面會一次產出三樣：收支表（按「複製表格」貼到 Word，或下載 Word 檔）、經費支出摘要（列印）、那段期間的經費明細 Excel。', '選 1–12 月時，收入和盈餘有兩種算法：「給縣府（年度經費）」的補助款用年度契約金額，優化比寫滿今年四期，附件不含每月報表；「實際盈餘（實際入帳）」用今年實際收到、實際花掉的金額，和年度經費報表的年盈餘相同，自己看的，下面會寫兩種差多少、差在哪裡。', '給縣府的優化比只算今年的：1–3 月入帳的是前一年第四期，不列。兒童團體保險、提升托育品質是代收代辦，在支出單獨列，不算進營運收入支應業務費用；選 1–12 月時會比對收付；從 Excel 補登的月份要另外填家長繳的保險費合計。', '委辦業務費有項目快用完或超支時，報表頁會列出「不夠用的項目」，按「補足」選要從哪一項轉出、金額，業務費總額不變；挪用紀錄可以還原。', '合併成憑證時委辦業務費不夠：只剩一個項目還有錢時，系統自動把那項的錢挪過來、不夠的部分拆給營運收入支應-業務費；每一項都沒錢時，整張改由營運收入支應付，同一個項目只有第一張會自動寫備註說明原因，發票照原本的類別記就好，不用另外新增類別；兩項以上各剩一點時，要自己挪錢或選拆單。', '系統啟用前的月份，按「從 Excel 補登」選原本的經費明細檔，核對數字後按「補登」。補登的金額打錯了，按「修改補登金額」選月份直接改，不用重新匯入。每年 1 月，報表頁會多「去年的帳」，還可以改去年的補登金額和預算；去年漏記的撥款，按「＋ 新增撥款收入」，月份選「去年 ○ 月」。補登之後才在系統新增的憑證、撥款收入會自動加上去；Excel 那個月沒有月費的，用系統算的月費。Excel 裡系統沒有固定位置的列（例如開辦費）可以勾選匯入成「其他經費來源」，列在報表最下方，連年度預算一起帶入；已經補登過的話，選「只加入勾選的其他經費來源」，原本的數字不會動。要交縣府時按「成果報告與核銷報表」。'] },
   { id: 'trash', t: '刪錯了怎麼辦', shot: 'trash', steps: ['刪除的發票、取消的憑證會在「更多 → 垃圾桶」放 30 天。', '按「救回」就回到原本的地方，任何一台裝置都能救。', '剛刪掉時，畫面下方的提示也有「復原」可以按。', '憑證做錯想沿用同一個編號：先取消憑證，再到垃圾桶按「永久刪除」，下一張新做的憑證就會用這個編號。'] },
   { id: 'backup', t: '備份與還原', shot: 'backup', steps: ['建議每個月到「更多 → 設定 → 備份」按「下載備份」，存到電腦。', '萬一資料被改錯，按「從備份還原」，選那個備份檔。', '還原前會先自動下載一份目前的資料，還原錯了還能再還原回來。', '備份之後才新增的資料不會被刪掉。', '管理者每月 25 號起會看到提醒，到「設定 → 備份」按「一次下載四間」，會下載四間的每月報表（Excel）和備份（還原用）兩個檔案。還原時選這個四間的備份檔也可以，會自動取出目前這間。', '協會出納要四間的月費：管理者到「設定 → 備份」按「四間的月費（Excel）」，或在月費頁按「管理者：四間月費 Excel」（匯出月費頁正在看的那一年）。一個檔案、一間一張工作表，1～12 月左右排開。'] },
   { id: 'install', t: '安裝成 App', steps: ['iPhone、iPad：用 Safari 開啟，按分享 →「加入主畫面」。', 'Android：用 Chrome 開啟，按右上選單 →「加到主畫面」或「安裝應用程式」。', '電腦（Windows、Mac、Chromebook）：用 Chrome 或 Edge 開啟，按網址列右邊的安裝圖示。', '從 LINE 點開的話，請先選「用預設瀏覽器開啟」，登入才會留下來。'] },
@@ -3009,14 +3012,14 @@ document.addEventListener('click', e => {
         }).catch(fail('沒有全部建立成功，請確認網路後再試一次；已建立的會顯示編號。'));
       }, '建立');
     }
-    case 'addIncome': { const periods = [`${CY - 1}年第四期補助款`, '第一期補助款', '第二期補助款', '第三期補助款', '第四期補助款'];
-      return ask('新增撥款收入', `<div class="two"><label>到帳月份<select id="inM">${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${i + 1 === CM ? 'selected' : ''}>${i + 1} 月</option>`).join('')}</select></label><label>來源<select id="inS">${INCOME_SRC.map(s => `<option>${s}</option>`).join('')}</select></label></div>
+    case 'addIncome': { const periods = incPeriods(CY), mOpt = (y, m, t) => `<option value="${y}-${m}" ${y === CY && m === CM ? 'selected' : ''}>${t}</option>`, ms = Array.from({ length: 12 }, (_, i) => i + 1);
+      return ask('新增撥款收入', `<div class="two"><label>到帳月份<select id="inM">${prevOn() ? `<optgroup label="${CY} 年（今年）">${ms.map(m => mOpt(CY, m, `${m} 月`)).join('')}</optgroup><optgroup label="${CY - 1} 年（去年）">${ms.reverse().map(m => mOpt(CY - 1, m, `去年 ${m} 月`)).join('')}</optgroup>` : ms.map(m => mOpt(CY, m, `${m} 月`)).join('')}</select></label><label>來源<select id="inS">${INCOME_SRC.map(s => `<option>${s}</option>`).join('')}</select></label></div>
       <div id="inPWrap" hidden><label>期別（年度報表上每一期各一列）<select id="inP">${periods.map(p => `<option>${p}</option>`).join('')}<option value="__other">其他（自己填）</option></select></label><label id="inPOther" hidden>名稱<input type="text" id="inPO" placeholder="例如：契變第一~第三期補助款差額"></label></div>
       <label>金額<input type="number" inputmode="numeric" id="inA"></label><label>說明（選填）<input type="text" id="inN"></label>`, () => {
       const a = +$('#inA').value || 0; if (!(a > 0)) { toast('請填金額。'); return false }
       const src = $('#inS').value; let label = '';
       if (src === '縣府補助款') { label = $('#inP').value === '__other' ? $('#inPO').value.trim() : $('#inP').value; if (!label) { toast('請填補助款名稱。'); return false } }
-      const m = +$('#inM').value; store.set('incomes', store.newId('incomes'), { y: CY, m, ym: ymNum(CY, m), source: src, label, amount: a, note: $('#inN').value.trim(), createdAt: Date.now() }, false).catch(fail()); toast('已新增。')
+      const [y, m] = $('#inM').value.split('-').map(Number); store.set('incomes', store.newId('incomes'), { y, m, ym: ymNum(y, m), source: src, label, amount: a, note: $('#inN').value.trim(), createdAt: Date.now() }, false).catch(fail()); toast(y < CY ? `已新增到去年（${y} 年）${m} 月。` : '已新增。')
     }, '新增'); }
     case 'exportBiz': return exportBiz();
     case 'exportStaff': return exportStaff();
@@ -3133,6 +3136,7 @@ document.addEventListener('change', e => {
   if (t.id === 'rsT') { RS_T = +t.value; if (RS_F > RS_T) RS_F = RS_T; return render() }
   if (t.id === 'rsFull') { RS_FULL = t.checked; return render() }
   if (t.id === 'muSel') { store.setSettings({ manualUntil: { ...(N.manualUntil || {}), [CY]: +t.value } }).catch(fail()); return toast(+t.value ? `改成補登到 ${t.value} 月。` : '不使用補登的數字。') }
+  if (t.id === 'inM') { const o = $('#inP').options[0]; o.textContent = incPeriods(+t.value.split('-')[0])[0]; o.value = o.textContent; return }          // 選去年時，「前一年第四期」也跟著換
   if (t.id === 'inS') { $('#inPWrap').hidden = t.value !== '縣府補助款'; return }
   if (t.id === 'fpDate') { FPD = t.value; return }
   if (t.id === 'rDate') {
