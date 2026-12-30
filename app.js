@@ -2,7 +2,7 @@ import { createFirebaseStore, createDemoStore } from './data.js';
 import { colName } from './xlsx.js';
 import { sampleData } from './sample.js';
 
-const VERSION = '2026.12.30.1';
+const VERSION = '2026.12.30.2';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
@@ -1630,9 +1630,16 @@ function mapImported(cells) {
   for (let r = head + 1; r <= head + 60; r++) {
     const A = txt(at('A', r)), B = txt(at('B', r));
     if (!A && !B) continue;
+    if (/^-?[\d.,]+$/.test(A)) { group = ''; continue }          // A 欄只有數字的是別人隨手算的合計，不是經費來源
     if (A === '總收入' || A.includes('含補助') || B.includes('含補助')) { group = ''; continue }          // 下方的合計區跳過；再下面若有其他列（例如開辦費）照樣讀
     if (A.includes('每月損益') || A.includes('年盈餘')) { group = ''; continue }
     if (A && B) group = A; else if (A) group = '';
+    // 同一個來源分成「收入」「支出」兩列（A 欄合併、B 欄寫收入／支出，或名稱後面加（收入）（支出））：照寫的分，名稱用同一個（12/30 公正開辦費）
+    const known = /營運|自籌|委辦|提升|補助|行管|月費|優化/.test(A || group), pair = !known && group ? /^(收入|撥款|支出|已用)$/.exec(B) : null, tag = !known && !group && /^(.+?)[（(](收入|支出)[）)]$/.exec(A), io = pair ? pair[1] : tag ? tag[2] : '';
+    if (io) {
+      const c = at('C', r);
+      unknown.push({ label: pair ? group : tag[1], vals: Array.from({ length: 12 }, (_, i) => num(at(mcol[i + 1], r))), budget: typeof c === 'number' ? num(c) : 0, inc: /收入|撥款/.test(io) }); continue
+    }
     const rt = rowText(r);
     if (/年收入|^收入|\|收入\|/.test(rt) && !/年支出/.test(rt)) expArea = false;
     if (/年支出/.test(rt) || (A && /人事|業務|年終|餐|保險/.test(B)) || /支出|支應/.test(A)) expArea = true;
@@ -1667,7 +1674,7 @@ function importPreview(res, file) {
   ask('從 Excel 補登', `<p class="hint">讀到「${esc(file)}」的每月報表。請核對下面的數字和 Excel 一樣（單位：元）。</p>
    <div class="tablewrap" style="max-height:40vh;overflow:auto"><table class="imptable"><thead><tr><th>項目</th>${Array.from({ length: 12 }, (_, i) => `<th class="num">${i + 1}月</th>`).join('')}</tr></thead><tbody>
    ${keys.map(([k, t]) => `<tr><td>${t}</td>${Array.from({ length: 12 }, (_, m) => `<td class="num">${tot(m, k) ? fmt(tot(m, k)) : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-   ${res.unknown.length ? `<div class="card" style="gap:6px;padding:10px"><div class="title">其他的列</div><p class="hint" style="font-size:14px">這些列系統沒有固定位置。勾起來的會匯入成「其他經費來源」（例如開辦費），列在年度報表最下方，不算進上方損益：收入區的列算「收到」，支出區的列算「已用」；Excel 上有預算的話也一起帶入。合計、小計這類不用勾。</p>
+   ${res.unknown.length ? `<div class="card" style="gap:6px;padding:10px"><div class="title">其他的列</div><p class="hint" style="font-size:14px">這些列系統沒有固定位置。勾起來的會匯入成「其他經費來源」（例如開辦費），列在年度報表最下方，不算進上方損益：收入區的列算「收到」，支出區的列算「已用」；Excel 上有預算的話也一起帶入。合計、小計這類不用勾。沒有勾的，之前補登過的金額會保留。</p>
     ${res.unknown.map((u, i) => { const tot = u.vals.reduce((a, b) => a + b, 0), junk = /合計|小計|總計|損益|盈餘|收入|支出/.test(u.label); return `<label class="check" style="font-weight:400"><input type="checkbox" data-impcus="${i}" ${(tot || u.budget) && !junk ? 'checked' : ''}> <span><b>${esc(u.label)}</b>${u.inc ? `（收入）${tot ? `　收到 ${fmt(tot)}` : ''}${u.budget ? `　預算 ${fmt(u.budget)}` : ''}${tot || u.budget ? '' : '　（沒有金額）'}` : `${res.unknown.some(x => x.inc && x.label === u.label) ? '（支出）' : ''}${u.budget ? `　預算 ${fmt(u.budget)}` : ''}${tot ? `　已用 ${fmt(tot)}` : '　（沒有金額）'}`}</span></label>` }).join('')}</div>` : ''}
    ${manualUntil(CY) ? `<div class="card" style="gap:6px;padding:10px"><div class="title">今年已經補登過 1–${manualUntil(CY)} 月</div>
     <label class="check" style="font-weight:400"><input type="radio" name="impMode" value="cus" ${res.unknown.length ? 'checked' : ''}> 只加入上面勾選的其他經費來源（例如開辦費），原本補登的數字、補登到幾月都不變</label>
@@ -1696,7 +1703,9 @@ function importPreview(res, file) {
       if (y === CY && hasBud) store.setSettings({ cusBudget: { ...(N.cusBudget || {}), ...budOf } }).catch(fail());
       return toast(`已加入其他經費來源：${labs.join('、')}。其他補登的數字沒有變。`);
     }
-    const ops = res.months.map((rows, i) => ({ c: 'months', id: ymKey(y, i + 1), data: { y, m: i + 1, manual: { rows: [...rows, ...cusRows(i)], at: Date.now(), feeFix: false } } }));
+    // 其他經費來源（例如開辦費）沒有勾選的，保留原本補登的，不會因為重新補登就不見（12/30）
+    const keepCus = i => ((monthDoc(y, i + 1).manual || {}).rows || []).filter(x => (x.k === 'cus' || x.k === 'cusIn') && !names.includes(x.l));
+    const ops = res.months.map((rows, i) => ({ c: 'months', id: ymKey(y, i + 1), data: { y, m: i + 1, manual: { rows: [...rows, ...cusRows(i), ...keepCus(i)], at: Date.now(), feeFix: false } } }));
     store.batch(ops).catch(fail());
     const patch = { manualUntil: { ...(N.manualUntil || {}), [y]: mu } };
     if ($('#impB') && $('#impB').checked) {
