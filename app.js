@@ -2,7 +2,7 @@ import { createFirebaseStore, createDemoStore } from './data.js';
 import { colName } from './xlsx.js';
 import { sampleData } from './sample.js';
 
-const VERSION = '2026.12.30.4';
+const VERSION = '2026.12.30.5';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
@@ -938,7 +938,14 @@ const budNow = () => ({ p: +N.wbPersonBudget || 0, b: +N.wbBizTotal || 0, a: +N.
 const budSnap = () => ({ ...budNow(), items: { ...(N.budget || {}) }, ub: { ...(N.usedBefore || {}) }, pb: +N.wbPersonUsedBefore || 0, cb: { ...(N.cusBudget || {}) }, ord: wbItems(budYear()) });
 function contractKeep(y, v) { const o = { ...(N.contractY || {}) }, by = budYear(); if (y > by) o[by] = budSnap(); o[y] = y >= by ? v : { ...(o[y] || {}), ...v }; return o }
 function contractOf(y) { const by = budYear(); return y >= by ? { ...budNow(), stale: y > by } : (N.contractY || {})[y] || { p: 0, b: 0, a: 0 } }
-const yearBud = y => { const c = y >= budYear() ? budSnap() : (N.contractY || {})[y] || {}; return { p: +c.p || 0, b: +c.b || 0, a: +c.a || 0, items: c.items || {}, ub: c.ub || {}, pb: +c.pb || 0, cb: c.cb || {}, ord: c.ord || null } };
+// 刪掉或改名的項目，預算數字還留在資料庫（設定是合併寫入，刪不掉）。清單上的細項合計已經等於總額時，留下來的是多出來的，不算（12/30 公正匯出多兩欄）
+function dropLeft(y, c) {
+  const it = c.items || {}, ub = c.ub || {}, ok = new Set(c.ord || wbItems(y)); if (y >= budYear()) outNow().forEach(k => ok.add(k));
+  if (!+c.b || [...ok].reduce((a, k) => a + (+it[k] || 0), 0) !== +c.b) return c;
+  S().vouchers.forEach(v => { if (v.y === y && !v.deleted && v.src === WB && v.cat) ok.add(v.cat) });
+  const keep = o => Object.fromEntries(Object.entries(o).filter(([k]) => ok.has(k))); return { ...c, items: keep(it), ub: keep(ub) };
+}
+const yearBud = y => { const c = dropLeft(y, y >= budYear() ? budSnap() : (N.contractY || {})[y] || {}); return { p: +c.p || 0, b: +c.b || 0, a: +c.a || 0, items: c.items || {}, ub: c.ub || {}, pb: +c.pb || 0, cb: c.cb || {}, ord: c.ord || null } };
 const isKH = () => N.full.startsWith('高雄市');
 const monthList = a => { const out = []; for (const m of a) { const l = out[out.length - 1]; if (l && l[1] === m - 1) l[1] = m; else out.push([m, m]) } return out.map(([x, y]) => x === y ? x : `${x}–${y}`).join('、') + ' 月' };
 // 家長繳的兒童團體保險費：已經算在月費收入裡（月費頁的應收、Excel 的總計都有加）。月費頁有逐位的保險費；Excel 補登的月份只有月費總數，要另外填
